@@ -192,8 +192,11 @@ public class SlayerSuitePlugin extends Plugin
 			case "report":
 				say(history.copyLastReport() ? "copied: " + history.getLastReport() : "no task finished yet this session");
 				break;
+			case "choice":
+				say("task choice: " + choiceOverlay.report());
+				break;
 			default:
-				say("::ss done | superior | level | alert | supplies | sound | report | vars");
+				say("::ss done | superior | level | alert | supplies | sound | report | choice | vars");
 		}
 	}
 

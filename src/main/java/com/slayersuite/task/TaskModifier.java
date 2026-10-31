@@ -1,5 +1,8 @@
 package com.slayersuite.task;
 
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.Value;
 
 /**
@@ -17,6 +20,9 @@ public class TaskModifier
 
 	public static final TaskModifier NONE = new TaskModifier(Kind.NONE, 0);
 
+	/** A bonus pill as the task choice screen words it: a sign, a number, an optional percent sign and the noun. */
+	private static final Pattern PILL = Pattern.compile("^([+-])\\s*(\\d{1,5})\\s*(%?)\\s*([A-Za-z][A-Za-z ]*)$");
+
 	Kind kind;
 	/** Points, kills or percent; negative for a shorter task. */
 	int value;
@@ -29,6 +35,64 @@ public class TaskModifier
 			return NONE;
 		}
 		return new TaskModifier(kind, negative ? -Math.abs(value) : Math.abs(value));
+	}
+
+	/**
+	 * The bonus read back from its pill on the task choice screen: "+265% Superior unique chance",
+	 * "+75 Assigned", "-20 Assigned", "+40 Slayer Points", "+150% Clue chance", "+75% Slayer XP".
+	 * Tags, colour codes and stray spaces are ignored and case does not matter. Null when the text
+	 * is not a bonus at all (a task name, an amount line, a title); UNKNOWN when it has the shape
+	 * of one but names something no build has seen.
+	 */
+	public static TaskModifier parse(String text)
+	{
+		if (text == null)
+		{
+			return null;
+		}
+		String t = text.replaceAll("<[^>]*>", " ").replace('\u00a0', ' ').replaceAll("\\s+", " ").trim();
+		Matcher m = PILL.matcher(t);
+		if (!m.matches())
+		{
+			return null;
+		}
+		boolean negative = "-".equals(m.group(1));
+		int value;
+		try
+		{
+			value = Integer.parseInt(m.group(2));
+		}
+		catch (NumberFormatException e)
+		{
+			return null;
+		}
+		String noun = m.group(4).trim().toLowerCase(Locale.ROOT);
+		Kind kind;
+		if (noun.contains("assigned"))
+		{
+			kind = Kind.QUANTITY;
+		}
+		else if (noun.contains("point"))
+		{
+			kind = Kind.POINTS;
+		}
+		else if (noun.contains("clue"))
+		{
+			kind = Kind.CLUES;
+		}
+		else if (noun.contains("superior"))
+		{
+			kind = Kind.SUPERIOR_CHANCE;
+		}
+		else if (noun.contains("xp") || noun.contains("experience"))
+		{
+			kind = Kind.XP_BOOST;
+		}
+		else
+		{
+			kind = Kind.UNKNOWN;
+		}
+		return of(kind, value, negative);
 	}
 
 	/** The game's modifier ids in the order of its table: 0 none, 1 points, 2 quantity, 3 clues, 4 superior chance, 5 xp. */

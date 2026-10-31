@@ -119,7 +119,7 @@ public interface SlayerSuiteConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "taskChoiceOverlay", name = "Task choice helper", description = "Beside the task choice screen: your history, xp per kill, items you lack and the best spot for each offered task, with a pick.", section = cardSection, position = 9)
+	@ConfigItem(keyName = "taskChoiceOverlay", name = "Task choice helper", description = "Beside each task on Mortimer's choice screen: your kills, xp and gp per hour on it, the time its amount takes at your rate, what its bonus is worth (points, extra xp, more or fewer kills, the boosted heart or gem odds and the superiors to expect), the items you lack and the best spot, with BEST on the one the numbers favour.", section = cardSection, position = 9)
 	default boolean taskChoiceOverlay()
 	{
 		return true;

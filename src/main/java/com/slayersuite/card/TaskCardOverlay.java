@@ -567,7 +567,7 @@ public class TaskCardOverlay extends Overlay
 	}
 
 	/** Gold for points, violet for the superior table, blue for xp, amber for clues, white for a longer or shorter task. */
-	private static Color bonusColour(TaskModifier mod)
+	static Color bonusColour(TaskModifier mod)
 	{
 		switch (mod.getKind())
 		{
