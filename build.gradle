@@ -27,7 +27,7 @@ dependencies {
 }
 
 group = 'com.slayersuite'
-version = '0.8.13'
+version = '0.8.14'
 
 tasks.withType(JavaCompile) {
     options.encoding = 'UTF-8'
