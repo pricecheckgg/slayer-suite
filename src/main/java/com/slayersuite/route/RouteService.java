@@ -11,8 +11,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import javax.inject.Inject;
+import javax.inject.Provider;
 import javax.inject.Singleton;
 import com.slayersuite.SlayerSuiteConfig;
+import com.slayersuite.task.SlayerMode;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -32,6 +34,11 @@ import net.runelite.client.eventbus.Subscribe;
  * and each tick the route is trimmed to where you stand or the plan is remade when you have
  * left it. Which transports you may use is decided on the client thread from your levels,
  * quests and var values, and refreshed every minute.
+ *
+ * A search can look at more than a million tiles, so ReplanPolicy decides when one is worth it:
+ * while slaying mode is quiet (you skill or boss with a task) the plan is only kept roughly
+ * current, a search that found no way is not repeated from the same place, and a client that
+ * runs out of memory gets smaller searches instead of the same failure every second.
  */
 @Slf4j
 @Singleton
@@ -39,18 +46,28 @@ public class RouteService
 {
 	private static final int MAX_EXPANSIONS = 1_500_000;
 	private static final long SEARCH_BUDGET_NANOS = 4_000_000_000L;
-	private static final long REQUEST_GAP_MS = 1_200L;
 	private static final int OFF_ROUTE_TILES = 2;
+	/** After a search ran out of memory: tiles a search may look at for the next while, about a tenth of the heap a full one needs. */
+	private static final int LOW_MEMORY_EXPANSIONS = 150_000;
+	private static final long LOW_MEMORY_MS = 10 * 60_000L;
+	/** When even the small search runs out of memory, routing rests this long. */
+	private static final long MEMORY_PAUSE_MS = 5 * 60_000L;
+	/** An estimate batch for the same spots from about the same place is good for this long. */
+	private static final long ESTIMATE_FRESH_MS = 5 * 60_000L;
 	private static final int SNAPSHOT_EVERY_TICKS = 100;
 
 	private final Client client;
 	private final SlayerSuiteConfig config;
+	private final Provider<SlayerMode> mode;
 	private final ExecutorService executor = Executors.newSingleThreadExecutor(r ->
 	{
 		Thread t = new Thread(r, "slayer-suite-route");
 		t.setDaemon(true);
+		// the game comes first on a machine with few cores
+		t.setPriority(Thread.MIN_PRIORITY);
 		return t;
 	});
+	private final ReplanPolicy policy = new ReplanPolicy();
 
 	private volatile WorldMap map;
 	private volatile TransportTable table;
@@ -68,7 +85,14 @@ public class RouteService
 	private volatile List<Planner.Landing> landings = Collections.emptyList();
 	private Future<?> pending;
 	private Future<?> estimating;
-	private long lastRequestMs;
+	/** The route is being shown: slaying mode is on. Otherwise the plan is only kept roughly current. */
+	private boolean guiding;
+	private volatile long lowMemoryUntilMs;
+	private volatile boolean memoryWarned;
+	private long estimateSignature;
+	private long estimateAtMs;
+	private volatile Map<String, Integer> estimateResult;
+	private volatile java.util.function.Consumer<Map<String, Integer>> estimateDone;
 	private int tick;
 	private int snapshotTick = -1;
 	private volatile boolean fairyRings;
@@ -77,10 +101,11 @@ public class RouteService
 	private int loginTick = -1;
 
 	@Inject
-	public RouteService(Client client, SlayerSuiteConfig config)
+	public RouteService(Client client, SlayerSuiteConfig config, Provider<SlayerMode> mode)
 	{
 		this.client = client;
 		this.config = config;
+		this.mode = mode;
 	}
 
 	/** Starts loading the map; cheap to call again. */
@@ -182,6 +207,7 @@ public class RouteService
 		usable = u;
 		plan = null;
 		route = null;
+		policy.newInformation();
 	}
 
 	/** The spot to route to, or null for none, with the teleports that could start the trip. Client thread. */
@@ -206,9 +232,10 @@ public class RouteService
 		from = 0;
 		onRoute = false;
 		showingWalk = false;
+		policy.newTarget();
 		if (wp != null)
 		{
-			request(true);
+			request(ReplanPolicy.Why.TARGET);
 		}
 	}
 
@@ -254,20 +281,41 @@ public class RouteService
 		}
 		if (snapshotTick < 0 || tick - snapshotTick >= SNAPSHOT_EVERY_TICKS)
 		{
-			usable = computeUsable();
-			snapshotTick = tick;
+			refreshUsable();
+		}
+		final int start = Packed.of(me.getWorldLocation());
+		final boolean keepOut = config.avoidWilderness();
+		long now = System.currentTimeMillis();
+		long signature = estimateSignature(start, keepOut, usable.size(), targets);
+		if (signature == estimateSignature && now - estimateAtMs < ESTIMATE_FRESH_MS)
+		{
+			// the same spots from about the same place with the same teleports: the last answer still holds
+			Map<String, Integer> known = estimateResult;
+			if (known != null)
+			{
+				done.accept(known);
+				return;
+			}
+			if (estimating != null && !estimating.isDone())
+			{
+				estimateDone = done;
+				return;
+			}
 		}
 		if (estimating != null && !estimating.isDone())
 		{
 			estimating.cancel(true);
 		}
-		final int start = Packed.of(me.getWorldLocation());
+		estimateSignature = signature;
+		estimateAtMs = now;
+		estimateResult = null;
+		estimateDone = done;
 		final Set<Transport> allowed = usable;
 		final WorldMap m = map;
 		final TransportTable tt = table;
-		final boolean keepOut = config.avoidWilderness();
 		final List<Target> list = new ArrayList<>(targets);
 		final long deadline = System.nanoTime() + ESTIMATE_BATCH_NANOS;
+		final int budget = Math.min(ESTIMATE_EXPANSIONS, expansions(MAX_EXPANSIONS));
 		estimating = executor.submit(() ->
 		{
 			Map<String, Integer> out = new HashMap<>();
@@ -286,19 +334,76 @@ public class RouteService
 				try
 				{
 					int goal = Router.walkableNear(m, t.tile);
-					Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, t.landings, keepOut, ESTIMATE_EXPANSIONS, Math.min(ESTIMATE_BUDGET_NANOS, left), 0);
+					Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, t.landings, keepOut, budget, Math.min(ESTIMATE_BUDGET_NANOS, left), 0);
 					out.put(t.key, made != null && made.reached() ? made.ticks : -1);
 				}
 				catch (RuntimeException e)
 				{
 					out.put(t.key, -1);
 				}
+				catch (OutOfMemoryError e)
+				{
+					outOfMemory();
+					out.put(t.key, -1);
+				}
 			}
 			if (!Thread.currentThread().isInterrupted())
 			{
-				done.accept(out);
+				estimateResult = out;
+				java.util.function.Consumer<Map<String, Integer>> to = estimateDone;
+				if (to != null)
+				{
+					to.accept(out);
+				}
 			}
 		});
+	}
+
+	/**
+	 * One number for a batch of estimates: where you stand to within 32 tiles, how many transports
+	 * you may use (a level or a quest adds some), and every spot with the teleports that could
+	 * start its trip.
+	 */
+	static long estimateSignature(int start, boolean avoidWilderness, int usableCount, List<Target> targets)
+	{
+		long h = Packed.plane(start);
+		h = h * 31 + (Packed.x(start) >> 5);
+		h = h * 31 + (Packed.y(start) >> 5);
+		h = h * 31 + (avoidWilderness ? 1 : 0);
+		h = h * 31 + usableCount;
+		for (Target t : targets)
+		{
+			h = h * 31 + (t.key == null ? 0 : t.key.hashCode());
+			h = h * 31 + t.tile;
+			for (Planner.Landing l : t.landings)
+			{
+				h = h * 31 + l.tile;
+				h = h * 31 + l.ticks;
+			}
+		}
+		return h;
+	}
+
+	/** Tiles a search may look at now: fewer for a while after the client ran out of memory. */
+	private int expansions(int wanted)
+	{
+		return System.currentTimeMillis() < lowMemoryUntilMs ? Math.min(wanted, LOW_MEMORY_EXPANSIONS) : wanted;
+	}
+
+	/** A search died for lack of heap: search a smaller area for a while, and rest altogether if even that fails. */
+	private void outOfMemory()
+	{
+		long now = System.currentTimeMillis();
+		if (now < lowMemoryUntilMs)
+		{
+			policy.pauseUntil(now + MEMORY_PAUSE_MS);
+		}
+		lowMemoryUntilMs = now + LOW_MEMORY_MS;
+		if (!memoryWarned)
+		{
+			memoryWarned = true;
+			log.warn("Slayer Suite: the client is short of memory, so routes are searched over a smaller area for a while");
+		}
 	}
 
 	/** The current plan, or null while none is known. */
@@ -436,11 +541,19 @@ public class RouteService
 		{
 			return;
 		}
+		boolean guide = mode.get().active();
+		boolean woke = guide && !guiding;
+		guiding = guide;
+		if (policy.noWay() && snapshotTick >= 0 && tick - snapshotTick >= SNAPSHOT_EVERY_TICKS)
+		{
+			// a level, a quest or an unlocked shortcut may have opened the way since the search that failed
+			refreshUsable();
+		}
 		if (loginTick >= 0 && tick - loginTick == 8)
 		{
 			// quests and vars arrive a few ticks after login: take the snapshot again and plan afresh
 			snapshotTick = -1;
-			request(true);
+			request(ReplanPolicy.Why.TARGET);
 			return;
 		}
 		if (inInstance())
@@ -459,12 +572,12 @@ public class RouteService
 		if (jumped && (r == null || r.indexOf(here) < 0))
 		{
 			// you teleported, rode or climbed somewhere the route did not expect: plan again from here now
-			request(true);
+			request(ReplanPolicy.Why.JUMP);
 			return;
 		}
 		if (p == null || r == null)
 		{
-			request(false);
+			request(ReplanPolicy.Why.MISSING);
 			return;
 		}
 		int idx = r.indexOf(here);
@@ -472,6 +585,7 @@ public class RouteService
 		{
 			from = idx;
 			onRoute = true;
+			policy.onRoute(idx);
 			return;
 		}
 		// beside the route is still on it (a ride lands you next to its stop); further away means a new plan
@@ -496,6 +610,7 @@ public class RouteService
 		{
 			from = nearestAt;
 			onRoute = true;
+			policy.onRoute(nearestAt);
 			return;
 		}
 		onRoute = false;
@@ -504,11 +619,12 @@ public class RouteService
 			// still where the plan was made, waiting to teleport
 			return;
 		}
-		request(false);
+		// the plan left behind while nothing was drawn starts somewhere else: one fresh search as guiding returns
+		request(woke ? ReplanPolicy.Why.WAKE : ReplanPolicy.Why.DRIFT);
 	}
 
-	/** Searches from where you stand to the target on the background thread. Client thread. */
-	private void request(boolean force)
+	/** Searches from where you stand to the target on the background thread, when the policy finds it worth it. Client thread. */
+	private void request(ReplanPolicy.Why why)
 	{
 		WorldPoint to = target;
 		Player me = client.getLocalPlayer();
@@ -517,19 +633,20 @@ public class RouteService
 			return;
 		}
 		long now = System.currentTimeMillis();
-		if (!force && (now - lastRequestMs < REQUEST_GAP_MS || (pending != null && !pending.isDone())))
+		boolean searching = pending != null && !pending.isDone();
+		int standing = Packed.of(me.getWorldLocation());
+		if (!policy.take(why, now, guiding, searching, standing, Router.heuristic(standing, Packed.of(to))))
 		{
 			return;
 		}
-		if (pending != null && !pending.isDone())
+		if (searching)
 		{
+			// only a new pin or a teleport gets here while a search runs: its answer is already stale
 			pending.cancel(true);
 		}
-		lastRequestMs = now;
 		if (snapshotTick < 0 || tick - snapshotTick >= SNAPSHOT_EVERY_TICKS)
 		{
-			usable = computeUsable();
-			snapshotTick = tick;
+			refreshUsable();
 		}
 		if (inInstance())
 		{
@@ -543,13 +660,15 @@ public class RouteService
 		final boolean keepOut = config.avoidWilderness();
 		final int walkUpTo = Math.max(100, config.floorPathMaxDistance());
 		final List<Planner.Landing> l = landings;
+		final int budget = expansions(MAX_EXPANSIONS);
 		pending = executor.submit(() ->
 		{
 			try
 			{
-				Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, l, keepOut, MAX_EXPANSIONS, SEARCH_BUDGET_NANOS, walkUpTo);
+				Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, l, keepOut, budget, SEARCH_BUDGET_NANOS, walkUpTo);
 				if (to.equals(target))
 				{
+					policy.result(made.reached(), start, System.currentTimeMillis());
 					from = 0;
 					// whenever a walk exists it is drawn, even when a teleport is quicker: the chevrons
 					// are what people follow, and the card still names the teleport
@@ -564,7 +683,24 @@ public class RouteService
 			{
 				log.debug("Slayer Suite: route search failed", e);
 			}
+			catch (OutOfMemoryError e)
+			{
+				// the search's own tables did not fit: nothing else is harmed, and the next one is smaller
+				outOfMemory();
+			}
 		});
+	}
+
+	/** Takes a fresh view of what you may use; when it differs in size, a search that found no way may be tried again. Client thread. */
+	private void refreshUsable()
+	{
+		Set<Transport> fresh = computeUsable();
+		if (fresh.size() != usable.size())
+		{
+			policy.newInformation();
+		}
+		usable = fresh;
+		snapshotTick = tick;
 	}
 
 	/** The transports whose levels, quests and var conditions you meet. Client thread. */

@@ -159,7 +159,7 @@ Three hand-maintained files hold what the wiki does not state in a machine-reada
 | `alerts` | `AlertKind` is the priority table; `AlertEngine` evaluates the sources and fans out to the banner, the notifier, chat and sounds. |
 | `guard` | `AttackGuard`, the menu-entry filter. |
 | `advisor` | `LocationScorer` ranks spots through `AccountState`; `Advisor` keeps the pin, the next step and the travel options; `LoopGuide` carries the route on to the bank and the master between tasks; `GpsOverlay`, `PathOverlay` and `FairyDialOverlay` draw the arrow, the floor path and the dial helper; `HouseScanner` remembers your furniture; `SlayerSuitePanel` is the side panel. |
-| `route` | `WorldMap` decodes the walkable-tile map, `TransportTable` the doors, stairs, caves and shortcuts, `Router` searches, `Planner` weighs teleports and rides, `RouteService` keeps the route fresh as you move. |
+| `route` | `WorldMap` decodes the walkable-tile map, `TransportTable` the doors, stairs, caves and shortcuts, `Router` searches, `Planner` weighs teleports and rides, `RouteService` keeps the route as you move, and `ReplanPolicy` decides when a new search is worth it: at once for a new pin or a teleport, rarely while you are not slaying, never twice for a spot with no way. |
 | `history` | `TaskHistory` keeps per-task stats, the assignment totals, the loot ledger, the per-day totals and level records; `PickupMatcher` turns inventory gains into confirmed drops; `FloorLootOverlay` marks your drops on the floor. |
 | `trip` | `TripTracker` measures consumption per kill and projects kills until dry. |
 | `sounds` | `SoundPlayer`, bundled sounds with per-file overrides. |
