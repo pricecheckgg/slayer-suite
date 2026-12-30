@@ -850,6 +850,48 @@ public class SlayerSuitePanel extends PluginPanel
 		return w.getKills() + ":" + (w.getActiveMs() / 60_000L) + ":" + w.getXp() + ":" + w.getLoot() + ":" + w.getTasks() + ":" + w.getBestValue();
 	}
 
+	/** Item names looked up on the client thread for drops that were stored without one; this thread only reads them. */
+	private final Map<Integer, String> resolvedNames = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/**
+	 * The stored name of an item, else one resolved earlier. When neither exists the client thread
+	 * is asked once and the tab is drawn again when it answers: the game's item cache must never be
+	 * read from this thread.
+	 */
+	private String itemName(int itemId, Map<Integer, String> names)
+	{
+		String name = names.get(itemId);
+		if (name == null)
+		{
+			name = resolvedNames.get(itemId);
+		}
+		if (name != null)
+		{
+			return name;
+		}
+		String placeholder = "Item " + itemId;
+		if (resolvedNames.putIfAbsent(itemId, placeholder) == null)
+		{
+			clientThread.invokeLater(() ->
+			{
+				try
+				{
+					String found = itemManager.getItemComposition(itemId).getName();
+					if (found != null && !found.isEmpty() && !"null".equalsIgnoreCase(found))
+					{
+						resolvedNames.put(itemId, found);
+						SwingUtilities.invokeLater(() -> rebuildLoot(true));
+					}
+				}
+				catch (RuntimeException e)
+				{
+					// the placeholder stays
+				}
+			});
+		}
+		return placeholder;
+	}
+
 	/** Seven days of slaying against the seven before: totals, kills per day, the best drop. */
 	private JPanel weekCard(TaskHistory.WeekSummary w, Map<Integer, String> names)
 	{
@@ -893,18 +935,7 @@ public class SlayerSuitePanel extends PluginPanel
 				// no sprite
 			}
 			row.add(ic);
-			String name = names.get(w.getBestItemId());
-			if (name == null)
-			{
-				try
-				{
-					name = itemManager.getItemComposition(w.getBestItemId()).getName();
-				}
-				catch (RuntimeException e)
-				{
-					name = "Item " + w.getBestItemId();
-				}
-			}
+			String name = itemName(w.getBestItemId(), names);
 			row.add(label("Best drop: " + name + ", " + TripMath.formatK(w.getBestValue()), FontManager.getRunescapeSmallFont(), new Color(232, 180, 60)));
 			p.add(row);
 		}
