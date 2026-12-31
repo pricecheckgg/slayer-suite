@@ -262,6 +262,7 @@ public class SlayerSuitePlugin extends Plugin
 		eventBus.register(loopGuide);
 		eventBus.register(houseScanner);
 		eventBus.register(pluginOverlap);
+		routeService.guideWhen(injector.getInstance(com.slayersuite.task.SlayerMode.class)::active);
 		routeService.start();
 		eventBus.register(routeService);
 		transportLearner.load();

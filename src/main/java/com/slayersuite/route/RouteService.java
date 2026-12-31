@@ -11,10 +11,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import javax.inject.Inject;
-import javax.inject.Provider;
 import javax.inject.Singleton;
 import com.slayersuite.SlayerSuiteConfig;
-import com.slayersuite.task.SlayerMode;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -58,7 +56,11 @@ public class RouteService
 
 	private final Client client;
 	private final SlayerSuiteConfig config;
-	private final Provider<SlayerMode> mode;
+	/**
+	 * Whether the route is being shown. The plugin hands this over in startUp: asking the injector for slaying mode
+	 * here would close a loop (routes, slaying mode, readiness, advisor, routes) and the plugin would not load.
+	 */
+	private volatile java.util.function.BooleanSupplier guideSource = () -> true;
 	private final ExecutorService executor = Executors.newSingleThreadExecutor(r ->
 	{
 		Thread t = new Thread(r, "slayer-suite-route");
@@ -101,11 +103,16 @@ public class RouteService
 	private int loginTick = -1;
 
 	@Inject
-	public RouteService(Client client, SlayerSuiteConfig config, Provider<SlayerMode> mode)
+	public RouteService(Client client, SlayerSuiteConfig config)
 	{
 		this.client = client;
 		this.config = config;
-		this.mode = mode;
+	}
+
+	/** Where to ask whether the route is being shown. Until this is set, it always is. */
+	public void guideWhen(java.util.function.BooleanSupplier source)
+	{
+		guideSource = source == null ? () -> true : source;
 	}
 
 	/** Starts loading the map; cheap to call again. */
@@ -541,7 +548,7 @@ public class RouteService
 		{
 			return;
 		}
-		boolean guide = mode.get().active();
+		boolean guide = guideSource.getAsBoolean();
 		boolean woke = guide && !guiding;
 		guiding = guide;
 		if (policy.noWay() && snapshotTick >= 0 && tick - snapshotTick >= SNAPSHOT_EVERY_TICKS)
