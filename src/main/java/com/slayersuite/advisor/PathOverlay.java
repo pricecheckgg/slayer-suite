@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import javax.inject.Inject;
+import javax.inject.Singleton;
 import net.runelite.api.Client;
 import net.runelite.api.CollisionData;
 import net.runelite.api.CollisionDataFlag;
@@ -50,8 +51,10 @@ import net.runelite.client.ui.overlay.OverlayPosition;
  * staircase, a cave mouth, a shortcut) is marked with the option that uses it. Until the route
  * is known, or where the map has none (an instance), a search over the loaded area stands in:
  * doors are crossed and marked, and when the spot is on another floor or underground the
- * nearest way there is marked as the target.
+ * nearest way there is marked as the target. One of a kind: the task card reads what the copy
+ * that hears the game tick has worked out.
  */
+@Singleton
 public class PathOverlay extends Overlay
 {
 	private static final Color ARROW_EDGE = new Color(0, 0, 0, 140);
