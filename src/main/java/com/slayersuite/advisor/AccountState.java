@@ -142,8 +142,48 @@ public class AccountState implements AccountView
 		return house.scanned();
 	}
 
+	/** How many passes over many spots are running; see {@link #beginPass()}. */
+	private int passes;
+	private Boolean passHome;
+	private Boolean passRings;
+	private Boolean passCannon;
+
+	/**
+	 * Starts a pass over many spots, such as one ranking of a task's locations. Until the matching {@link #endPass()}
+	 * the way home, the fairy rings and the cannon are each worked out once, not once for every teleport of every spot:
+	 * nothing they rest on can change inside one call on the client thread. Client thread.
+	 */
+	void beginPass()
+	{
+		if (passes++ == 0)
+		{
+			passHome = passRings = passCannon = null;
+		}
+	}
+
+	void endPass()
+	{
+		if (passes > 0 && --passes == 0)
+		{
+			passHome = passRings = passCannon = null;
+		}
+	}
+
 	@Override
 	public boolean canTeleportHome()
+	{
+		if (passes == 0)
+		{
+			return homeNow();
+		}
+		if (passHome == null)
+		{
+			passHome = homeNow();
+		}
+		return passHome;
+	}
+
+	private boolean homeNow()
 	{
 		if (ownsItem("Teleport to house") || ownsItem("Construction cape") || ownsItem("Max cape"))
 		{
@@ -155,6 +195,19 @@ public class AccountState implements AccountView
 	@Override
 	public boolean fairyRingsUsable()
 	{
+		if (passes == 0)
+		{
+			return ringsNow();
+		}
+		if (passRings == null)
+		{
+			passRings = ringsNow();
+		}
+		return passRings;
+	}
+
+	private boolean ringsNow()
+	{
 		if (!questStarted("FAIRYTALE_II__CURE_A_QUEEN"))
 		{
 			return false;
@@ -164,6 +217,19 @@ public class AccountState implements AccountView
 
 	@Override
 	public boolean ownsCannon()
+	{
+		if (passes == 0)
+		{
+			return cannonNow();
+		}
+		if (passCannon == null)
+		{
+			passCannon = cannonNow();
+		}
+		return passCannon;
+	}
+
+	private boolean cannonNow()
 	{
 		return ownsItem("Cannon base") && ownsItem("Cannon barrels") && ownsItem("Cannon furnace") && ownsItem("Cannon stand");
 	}

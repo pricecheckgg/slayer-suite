@@ -8,7 +8,6 @@ import com.slayersuite.advisor.TravelData;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import java.util.TreeSet;
-import java.util.regex.Pattern;
 import com.slayersuite.data.LocationRecord;
 import com.slayersuite.data.ItemGroups;
 import com.slayersuite.data.ItemNames;
@@ -66,7 +65,6 @@ public class ReadinessChecker
 	private final Gson gson;
 
 	private static final String OWNED_KEY = "ownedItems";
-	private static final Pattern DEAD_SUFFIX = Pattern.compile("\\((inert|uncharged|empty|broken|0)\\)");
 	/** Normalised names of teleport and task items seen in the bank in any session, saved on the profile. */
 	private final Set<String> remembered = new TreeSet<>();
 	private boolean rememberedLoaded;
@@ -77,6 +75,14 @@ public class ReadinessChecker
 
 	private final Set<String> held = new HashSet<>();
 	private final Set<String> bankNames = new HashSet<>();
+	/** An index over each of the three sets of names, built when first asked after the set has changed; null until then. */
+	private volatile ItemIndex heldIndex;
+	private volatile ItemIndex bankIndex;
+	private volatile ItemIndex rememberedIndex;
+	/** Item names as callers write them, to their normalised form: the same few names are asked for over and over. */
+	private final Map<String, String> wanted = new java.util.concurrent.ConcurrentHashMap<>();
+	/** Far more names than the data files hold; past it the cache starts over rather than grow without end. */
+	private static final int WANTED_CAP = 1024;
 	@Getter
 	private int foodCount;
 	@Getter
@@ -154,6 +160,7 @@ public class ReadinessChecker
 		{
 			// nothing remembered
 		}
+		rememberedIndex = null;
 		rememberedLoaded = true;
 	}
 
@@ -185,6 +192,7 @@ public class ReadinessChecker
 		}
 		if (changed)
 		{
+			rememberedIndex = null;
 			try
 			{
 				configManager.setRSProfileConfiguration(SlayerSuiteConfig.GROUP, OWNED_KEY, gson.toJson(new ArrayList<>(remembered)));
@@ -215,6 +223,7 @@ public class ReadinessChecker
 	/**
 	 * You own the item: carried or worn now, seen in the bank this session, or seen in any earlier
 	 * session. Charge variants count ("Slayer ring (eternal)"), dead ones do not ("(inert)", "(uncharged)").
+	 * A lookup, not a walk: the ranking asks this for every teleport of every spot. Client thread.
 	 */
 	public boolean owns(String itemName)
 	{
@@ -222,29 +231,76 @@ public class ReadinessChecker
 		{
 			loadRemembered();
 		}
-		String want = ItemNames.normalize(itemName);
+		String want = wanted(itemName);
 		if (want.isEmpty())
 		{
 			return false;
 		}
-		// built once: the walk below asks every name in the bank
-		String spaced = want + " ";
-		String bracketed = want + "(";
-		for (Set<String> pool : java.util.Arrays.asList(held, bankNames, remembered))
+		return heldIndex().owns(want) || bankIndex().owns(want) || rememberedIndex().owns(want);
+	}
+
+	/** Carried or worn now: the item itself or a variant that is not inert, uncharged or empty. Client thread. */
+	public boolean carries(String itemName)
+	{
+		return heldIndex().holds(wanted(itemName));
+	}
+
+	/** In the bank the last time it was open, by the same rule as {@link #carries}. Client thread. */
+	public boolean banked(String itemName)
+	{
+		return bankIndex().holds(wanted(itemName));
+	}
+
+	private String wanted(String itemName)
+	{
+		if (itemName == null)
 		{
-			if (pool.contains(want))
-			{
-				return true;
-			}
-			for (String have : pool)
-			{
-				if ((have.startsWith(spaced) || have.startsWith(bracketed)) && !DEAD_SUFFIX.matcher(have).find())
-				{
-					return true;
-				}
-			}
+			return "";
 		}
-		return false;
+		String want = wanted.get(itemName);
+		if (want == null)
+		{
+			if (wanted.size() >= WANTED_CAP)
+			{
+				wanted.clear();
+			}
+			want = ItemNames.normalize(itemName);
+			wanted.put(itemName, want);
+		}
+		return want;
+	}
+
+	private ItemIndex heldIndex()
+	{
+		ItemIndex index = heldIndex;
+		if (index == null)
+		{
+			index = new ItemIndex(held);
+			heldIndex = index;
+		}
+		return index;
+	}
+
+	private ItemIndex bankIndex()
+	{
+		ItemIndex index = bankIndex;
+		if (index == null)
+		{
+			index = new ItemIndex(bankNames);
+			bankIndex = index;
+		}
+		return index;
+	}
+
+	private ItemIndex rememberedIndex()
+	{
+		ItemIndex index = rememberedIndex;
+		if (index == null)
+		{
+			index = new ItemIndex(remembered);
+			rememberedIndex = index;
+		}
+		return index;
 	}
 
 	public boolean anythingRemembered()
@@ -261,6 +317,8 @@ public class ReadinessChecker
 	{
 		held.clear();
 		bankNames.clear();
+		heldIndex = null;
+		bankIndex = null;
 		foodCount = 0;
 		bankOpen = false;
 		missing = Collections.emptyList();
@@ -387,12 +445,14 @@ public class ReadinessChecker
 		foodCount = 0;
 		scanInto(client.getItemContainer(InventoryID.INV), held, true);
 		scanInto(client.getItemContainer(InventoryID.WORN), held, false);
+		heldIndex = null;
 	}
 
 	private void rescanBank(ItemContainer bank)
 	{
 		bankNames.clear();
 		scanInto(bank, bankNames, false);
+		bankIndex = null;
 		bankSeenAt = System.currentTimeMillis();
 		rememberBank();
 	}

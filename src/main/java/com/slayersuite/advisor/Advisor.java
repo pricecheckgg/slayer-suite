@@ -222,16 +222,37 @@ public class Advisor
 	/** Rank any task's locations for this account (used by the task choice screen). */
 	public List<ScoredLocation> rankFor(TaskRecord rec)
 	{
-		return rec == null ? Collections.emptyList() : scorer.rank(rec, account, options());
+		if (rec == null)
+		{
+			return Collections.emptyList();
+		}
+		account.beginPass();
+		try
+		{
+			return scorer.rank(rec, account, options());
+		}
+		finally
+		{
+			account.endPass();
+		}
 	}
 
 	public void refresh()
 	{
-		TaskRecord rec = tracker.getRecord();
-		List<ScoredLocation> list = rankNow(rec);
-		ranked = Collections.unmodifiableList(list);
-		notifyListener();
-		requestTravel(rec, list);
+		// one pass over every spot and every teleport of each: what does not differ between them is looked up once
+		account.beginPass();
+		try
+		{
+			TaskRecord rec = tracker.getRecord();
+			List<ScoredLocation> list = rankNow(rec);
+			ranked = Collections.unmodifiableList(list);
+			notifyListener();
+			requestTravel(rec, list);
+		}
+		finally
+		{
+			account.endPass();
+		}
 	}
 
 	private List<ScoredLocation> rankNow(TaskRecord rec)
@@ -296,7 +317,15 @@ public class Advisor
 		{
 			return;
 		}
-		ranked = Collections.unmodifiableList(rankNow(rec));
+		account.beginPass();
+		try
+		{
+			ranked = Collections.unmodifiableList(rankNow(rec));
+		}
+		finally
+		{
+			account.endPass();
+		}
 		notifyListener();
 		ScoredLocation best = best();
 		if (config.autoDestination() && autoPinned && !arrived && best != null && (destination == null || !sameLocation(destination, best.getLocation())))
@@ -623,9 +652,7 @@ public class Advisor
 	/** In the inventory or worn, by the start of its name. */
 	private boolean carries(String itemName)
 	{
-		String n = com.slayersuite.data.ItemNames.normalize(itemName);
-		java.util.Set<String> held = readiness.heldNames();
-		return held.contains(n) || startsWithAny(held, n);
+		return readiness.carries(itemName);
 	}
 
 	/**
@@ -1101,13 +1128,12 @@ public class Advisor
 			}
 			else if (t.getItem() != null)
 			{
-				String n = com.slayersuite.data.ItemNames.normalize(t.getItem());
-				if (readiness.heldNames().contains(n) || startsWithAny(readiness.heldNames(), n))
+				if (readiness.carries(t.getItem()))
 				{
 					usable = true;
 					status = "carried";
 				}
-				else if (readiness.bankNames().contains(n) || startsWithAny(readiness.bankNames(), n))
+				else if (readiness.banked(t.getItem()))
 				{
 					usable = true;
 					status = "in bank";
@@ -1172,18 +1198,6 @@ public class Advisor
 			return Integer.compare(a.getHops(), b.getHops());
 		});
 		return out;
-	}
-
-	private static boolean startsWithAny(java.util.Set<String> pool, String want)
-	{
-		for (String have : pool)
-		{
-			if (have.startsWith(want + " ") || have.startsWith(want + "("))
-			{
-				return !have.contains("(inert)") && !have.contains("(uncharged)") && !have.contains("(empty)");
-			}
-		}
-		return false;
 	}
 
 	// ---------------------------------------------------------------- events
