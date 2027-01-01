@@ -57,6 +57,21 @@ public class TaskCompleteOverlay extends Overlay
 	private static final Color BAND = new Color(0, 0, 0, 170);
 	private static final long IN_MS = 350;
 	private static final long OUT_MS = 650;
+	/**
+	 * The fades step through a few sizes and no more: the card's scale from 1 to 1.25, the last-kills digit from 1 to
+	 * 1.6, the counters' pop from 1 to 1.22. A size of its own for every frame has new glyphs cut for every frame.
+	 */
+	private static final int SCALE_STEPS = 6;
+	private static final int DIGIT_STEPS = 7;
+	private static final int POP_STEPS = 5;
+	/** The card's fonts at rest, in this order: title, subtitle, detail, counter value, small label, ribbon. */
+	private static final float[] CARD_SIZES = {38f, 22f, 16f, 24f, 12f, 15f};
+	private static final int TITLE = 0;
+	private static final int SUBTITLE = 1;
+	private static final int DETAIL = 2;
+	private static final int VALUE = 3;
+	private static final int LABEL_FONT = 4;
+	private static final int RIBBON = 5;
 
 	private final Client client;
 	private final SlayerSuiteConfig config;
@@ -102,6 +117,10 @@ public class TaskCompleteOverlay extends Overlay
 	// last-kills countdown
 	private volatile long digitShownAt;
 	private volatile int digit;
+	/** Every font the fades use, at each of their steps; made when first drawn and kept. */
+	private final Font[][] cardFonts = new Font[CARD_SIZES.length][SCALE_STEPS];
+	private final Font[][] popFonts = new Font[SCALE_STEPS][POP_STEPS];
+	private final Font[] digitFonts = new Font[DIGIT_STEPS];
 
 	@Inject
 	public TaskCompleteOverlay(Client client, SlayerSuiteConfig config, TaskHistory history, TaskTracker tracker, ItemManager itemManager, SoundPlayer sounds, SkillIconManager skillIcons, com.slayersuite.task.SlayerMode mode)
@@ -459,7 +478,13 @@ public class TaskCompleteOverlay extends Overlay
 		float scale = 1.6f - 0.6f * ease(Math.min(1f, k * 3));
 		Composite old = g.getComposite();
 		g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0f, Math.min(1f, alpha))));
-		Font f = FontManager.getRunescapeBoldFont().deriveFont(72f * scale);
+		int step = step(scale, 1f, 1.6f, DIGIT_STEPS);
+		Font f = digitFonts[step];
+		if (f == null)
+		{
+			f = FontManager.getRunescapeBoldFont().deriveFont(72f * stepValue(step, 1f, 1.6f, DIGIT_STEPS));
+			digitFonts[step] = f;
+		}
 		g.setFont(f);
 		String s = Integer.toString(digit);
 		FontMetrics fm = g.getFontMetrics();
@@ -532,9 +557,12 @@ public class TaskCompleteOverlay extends Overlay
 		g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, Math.max(0f, Math.min(1f, alpha))));
 		g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 
-		Font big = FontManager.getRunescapeBoldFont().deriveFont(38f * scale);
-		Font mid = FontManager.getRunescapeBoldFont().deriveFont(22f * scale);
-		Font small = FontManager.getRunescapeFont().deriveFont(16f * scale);
+		// the scale the card is drawn at is the nearest of its few steps, so the fonts below are kept ones
+		int scaleStep = step(scale, 1f, 1.25f, SCALE_STEPS);
+		scale = stepValue(scaleStep, 1f, 1.25f, SCALE_STEPS);
+		Font big = cardFont(TITLE, scaleStep);
+		Font mid = cardFont(SUBTITLE, scaleStep);
+		Font small = cardFont(DETAIL, scaleStep);
 
 		g.setFont(big);
 		FontMetrics fb = g.getFontMetrics();
@@ -544,8 +572,8 @@ public class TaskCompleteOverlay extends Overlay
 		FontMetrics fs = g.getFontMetrics();
 
 		List<Stat> chips = stats;
-		Font val = FontManager.getRunescapeBoldFont().deriveFont(24f * scale);
-		Font lab = FontManager.getRunescapeSmallFont().deriveFont(12f * scale);
+		Font val = cardFont(VALUE, scaleStep);
+		Font lab = cardFont(LABEL_FONT, scaleStep);
 		g.setFont(val);
 		FontMetrics fv = g.getFontMetrics();
 		g.setFont(lab);
@@ -621,7 +649,7 @@ public class TaskCompleteOverlay extends Overlay
 		int y = top + 14 + fb.getAscent();
 		if (!ribbon.isEmpty())
 		{
-			Font rib = FontManager.getRunescapeBoldFont().deriveFont(15f * scale);
+			Font rib = cardFont(RIBBON, scaleStep);
 			g.setFont(rib);
 			FontMetrics fr = g.getFontMetrics();
 			shadowed(g, rib, ribbon, cx - fr.stringWidth(ribbon) / 2, top - 8, new Color(110, 230, 150));
@@ -646,6 +674,8 @@ public class TaskCompleteOverlay extends Overlay
 			float k = animate ? ease(Math.min(1f, Math.max(0f, (t - IN_MS) / (float) COUNT_MS))) : 1f;
 			long sinceDone = t - IN_MS - COUNT_MS;
 			float pop = animate && sinceDone >= 0 && sinceDone < POP_MS ? 1f + 0.22f * (1f - sinceDone / (float) POP_MS) : 1f;
+			int popStep = step(pop, 1f, 1.22f, POP_STEPS);
+			Font popped = popStep == 0 ? val : popFont(scaleStep, popStep);
 			int rowLeft = cx - rowW / 2;
 			int rowTop = y + 10;
 			int x = rowLeft;
@@ -653,7 +683,7 @@ public class TaskCompleteOverlay extends Overlay
 			{
 				Stat st = chips.get(i);
 				int slotCx = x + chipW[i] / 2;
-				Font f = st.fixed == null && pop != 1f ? val.deriveFont(24f * scale * pop) : val;
+				Font f = st.fixed == null ? popped : val;
 				g.setFont(f);
 				FontMetrics fp = g.getFontMetrics();
 				String text = st.text(k);
@@ -747,5 +777,42 @@ public class TaskCompleteOverlay extends Overlay
 	private static float ease(float k)
 	{
 		return 1f - (1f - k) * (1f - k);
+	}
+
+	/** The nearest of a few evenly spaced steps between two values; 0 is the first value, steps - 1 the second. */
+	static int step(float value, float from, float to, int steps)
+	{
+		return Math.max(0, Math.min(steps - 1, Math.round((value - from) / (to - from) * (steps - 1))));
+	}
+
+	/** The value a step stands for. */
+	static float stepValue(int step, float from, float to, int steps)
+	{
+		return from + (to - from) * step / (steps - 1);
+	}
+
+	/** One of the card's fonts at a step of the card's scale. */
+	private Font cardFont(int which, int scaleStep)
+	{
+		Font font = cardFonts[which][scaleStep];
+		if (font == null)
+		{
+			Font base = which == DETAIL ? FontManager.getRunescapeFont() : which == LABEL_FONT ? FontManager.getRunescapeSmallFont() : FontManager.getRunescapeBoldFont();
+			font = base.deriveFont(CARD_SIZES[which] * stepValue(scaleStep, 1f, 1.25f, SCALE_STEPS));
+			cardFonts[which][scaleStep] = font;
+		}
+		return font;
+	}
+
+	/** The counter value's font while it pops. */
+	private Font popFont(int scaleStep, int popStep)
+	{
+		Font font = popFonts[scaleStep][popStep];
+		if (font == null)
+		{
+			font = FontManager.getRunescapeBoldFont().deriveFont(CARD_SIZES[VALUE] * stepValue(scaleStep, 1f, 1.25f, SCALE_STEPS) * stepValue(popStep, 1f, 1.22f, POP_STEPS));
+			popFonts[scaleStep][popStep] = font;
+		}
+		return font;
 	}
 }

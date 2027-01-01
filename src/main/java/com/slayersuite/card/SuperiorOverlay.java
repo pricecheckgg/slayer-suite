@@ -37,11 +37,16 @@ import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
 public class SuperiorOverlay extends Overlay
 {
 	private static final Color OUTLINE = new Color(0, 0, 0, 180);
+	/** How many sizes the heading pulses through. A size of its own for every frame has new glyphs cut for every frame. */
+	private static final int PULSE_STEPS = 5;
 
 	private final Client client;
 	private final TaskTracker tracker;
 	private final SlayerSuiteConfig config;
 	private final ModelOutlineRenderer outlines;
+	/** The heading's font at each step of the pulse, and the one it settles to; made when first drawn and kept. */
+	private final Font[] pulseFonts = new Font[PULSE_STEPS];
+	private Font calmFont;
 
 	@Inject
 	public SuperiorOverlay(Client client, TaskTracker tracker, SlayerSuiteConfig config, ModelOutlineRenderer outlines)
@@ -106,7 +111,7 @@ public class SuperiorOverlay extends Overlay
 		boolean onScreen = above != null && view.contains(above.getX(), above.getY());
 		if (onScreen)
 		{
-			Font big = FontManager.getRunescapeBoldFont().deriveFont(engaged ? 16f : 18f + 2f * pulse);
+			Font big = heading(engaged, pulse);
 			g.setFont(big);
 			FontMetrics fb = g.getFontMetrics();
 			String head = "SUPERIOR";
@@ -136,6 +141,38 @@ public class SuperiorOverlay extends Overlay
 		g.setStroke(oldStroke);
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, aa == null ? RenderingHints.VALUE_ANTIALIAS_DEFAULT : aa);
 		return null;
+	}
+
+	/** Which of the heading's sizes a pulse falls on; the pulse runs from 0.6 to 1. */
+	static int pulseStep(float pulse)
+	{
+		return Math.max(0, Math.min(PULSE_STEPS - 1, Math.round((pulse - 0.6f) / 0.4f * (PULSE_STEPS - 1))));
+	}
+
+	/** The heading's size at a step: 19.2 at the low point of the pulse, 20 at its peak. */
+	static float pulseSize(int step)
+	{
+		return 18f + 2f * (0.6f + 0.4f * step / (PULSE_STEPS - 1));
+	}
+
+	private Font heading(boolean engaged, float pulse)
+	{
+		if (engaged)
+		{
+			if (calmFont == null)
+			{
+				calmFont = FontManager.getRunescapeBoldFont().deriveFont(16f);
+			}
+			return calmFont;
+		}
+		int step = pulseStep(pulse);
+		Font font = pulseFonts[step];
+		if (font == null)
+		{
+			font = FontManager.getRunescapeBoldFont().deriveFont(pulseSize(step));
+			pulseFonts[step] = font;
+		}
+		return font;
 	}
 
 	/** An arrow just inside the edge of the view, pointing where the superior is, with its name and distance. */
