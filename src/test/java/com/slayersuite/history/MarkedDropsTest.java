@@ -118,4 +118,38 @@ public class MarkedDropsTest
 		MenuEntry shard = entry(MenuAction.GROUND_ITEM_THIRD_OPTION, "Take", 19677);
 		assertEquals(2, FloorLootMenu.takeIndex(new MenuEntry[]{shard, attack, staff}, m -> true));
 	}
+
+	@Test
+	public void theListIsAskedOnceAnItemAndStartsOverWhenTheSettingChanges()
+	{
+		MarkedDrops.Memo memo = new MarkedDrops.Memo();
+		int[] asked = {0};
+		java.util.function.IntFunction<String> names = id ->
+		{
+			asked[0]++;
+			return id == 19677 ? "Ancient shard" : id == 19679 ? "Dark totem base" : "Bones";
+		};
+		assertTrue(memo.listed(MarkedDrops.DEFAULT, 19677, names));
+		assertTrue(memo.listed(MarkedDrops.DEFAULT, 19679, names));
+		assertFalse(memo.listed(MarkedDrops.DEFAULT, 526, names));
+		assertTrue(memo.listed(MarkedDrops.DEFAULT, 19677, names));
+		assertEquals(3, asked[0]);
+		// the list changed: bones are on it now, shards are not
+		assertTrue(memo.listed("Bones", 526, names));
+		assertFalse(memo.listed("Bones", 19677, names));
+		// an empty list, no setting, and an item with no id name nothing
+		assertFalse(memo.listed("", 19677, names));
+		assertFalse(memo.listed(null, 19677, names));
+		assertFalse(memo.listed(MarkedDrops.DEFAULT, -1, names));
+	}
+
+	@Test
+	public void whatLiesOnTheFloorIsSaidByNameWhenItHasNoPrice()
+	{
+		// a shard or a totem piece is worth nothing in gp, and is the very thing not to leave behind
+		assertEquals("Ancient shard", FloorLootMath.what("Ancient shard", 0));
+		assertEquals("12k gp", FloorLootMath.what(null, 12_000));
+		assertEquals("Ancient shard and 12k gp", FloorLootMath.what("Ancient shard", 12_000));
+		assertEquals("0 gp", FloorLootMath.what(null, 0));
+	}
 }

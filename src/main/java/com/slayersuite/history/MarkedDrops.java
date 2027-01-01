@@ -79,4 +79,29 @@ public final class MarkedDrops
 		String last = parts[parts.length - 1];
 		return name.length() - at >= last.length() && name.endsWith(last);
 	}
+
+	/** Remembers, item by item, whether the list names it; starts over when the setting changes. Client thread. */
+	public static final class Memo
+	{
+		private String setting;
+		private List<String> names = java.util.Collections.emptyList();
+		private final java.util.Map<Integer, Boolean> byId = new java.util.HashMap<>();
+
+		/** nameOf gives an item's name; it is asked once an item. */
+		public boolean listed(String listSetting, int id, java.util.function.IntFunction<String> nameOf)
+		{
+			String now = listSetting == null ? "" : listSetting;
+			if (!now.equals(setting))
+			{
+				setting = now;
+				names = names(now);
+				byId.clear();
+			}
+			if (names.isEmpty() || id < 0)
+			{
+				return false;
+			}
+			return byId.computeIfAbsent(id, k -> MarkedDrops.listed(names, nameOf.apply(k)));
+		}
+	}
 }

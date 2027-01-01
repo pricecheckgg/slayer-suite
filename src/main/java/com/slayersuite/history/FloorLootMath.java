@@ -18,6 +18,17 @@ public final class FloorLootMath
 		return Math.max(1_000L, windowMs - WINDOW_SLACK_MS);
 	}
 
+	/** What lies on the floor, in words: its gp, a drop that is always marked by name, or both. */
+	public static String what(String name, long value)
+	{
+		String gp = value > 0 ? com.slayersuite.trip.TripMath.formatK(value) + " gp" : null;
+		if (name == null || name.isEmpty())
+		{
+			return gp == null ? "0 gp" : gp;
+		}
+		return gp == null ? name : name + " and " + gp;
+	}
+
 	/** "2:05" from milliseconds, rounded up to the second; "gone" at or below zero. */
 	public static String countdown(long ms)
 	{

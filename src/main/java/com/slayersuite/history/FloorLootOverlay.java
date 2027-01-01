@@ -51,9 +51,7 @@ public class FloorLootOverlay extends Overlay
 	private final ItemManager itemManager;
 	private final Map<Integer, String> names = new HashMap<>();
 	/** The always-mark setting as last read, its names, and the answer for each item seen. */
-	private String alwaysSetting;
-	private List<String> alwaysNames = java.util.Collections.emptyList();
-	private final Map<Integer, Boolean> alwaysById = new HashMap<>();
+	private final MarkedDrops.Memo always = new MarkedDrops.Memo();
 
 	@Inject
 	public FloorLootOverlay(Client client, TaskHistory history, SlayerSuiteConfig config, ItemManager itemManager)
@@ -239,22 +237,7 @@ public class FloorLootOverlay extends Overlay
 	/** Whether an item is on the always-mark list. Client thread: the name comes from the game's item table. */
 	private boolean always(int id)
 	{
-		String setting = config.floorLootAlways();
-		if (setting == null)
-		{
-			setting = "";
-		}
-		if (!setting.equals(alwaysSetting))
-		{
-			alwaysSetting = setting;
-			alwaysNames = MarkedDrops.names(setting);
-			alwaysById.clear();
-		}
-		if (alwaysNames.isEmpty() || id < 0)
-		{
-			return false;
-		}
-		return alwaysById.computeIfAbsent(id, k -> MarkedDrops.listed(alwaysNames, name(k)));
+		return always.listed(config.floorLootAlways(), id, this::name);
 	}
 
 	private String name(int id)

@@ -303,10 +303,11 @@ public class TaskCardOverlay extends Overlay
 			{
 				foot.add(new String[]{history.getAdvice(), history.getAdvice().startsWith("Low") ? "warn" : "ok"});
 			}
-			if (config.floorLoot() && history.getFloorValue() > 0)
+			String floorName = history.getFloorMarkedName();
+			if (config.floorLoot() && (history.getFloorValue() > 0 || floorName != null))
 			{
 				long floorLeft = history.getFloorSoonestAt() - System.currentTimeMillis();
-				foot.add(new String[]{"On the floor  " + TripMath.formatK(history.getFloorValue()) + " gp" + (floorLeft > 0 ? ",  " + com.slayersuite.history.FloorLootMath.countdown(floorLeft) + " left" : ""),
+				foot.add(new String[]{"On the floor  " + com.slayersuite.history.FloorLootMath.what(floorName, history.getFloorValue()) + (floorLeft > 0 ? ",  " + com.slayersuite.history.FloorLootMath.countdown(floorLeft) + " left" : ""),
 					floorLeft > 0 && floorLeft <= com.slayersuite.history.FloorLootMath.URGENT_MS ? "warn" : null});
 			}
 		}

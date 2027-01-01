@@ -242,7 +242,8 @@ public class AlertEngine
 		com.slayersuite.history.TaskHistory h = history.get();
 		long value = h.getFloorValue();
 		long soonest = h.getFloorSoonestAt();
-		if (value <= 0 || soonest <= 0)
+		String named = h.getFloorSoonestName();
+		if ((value <= 0 && named == null) || soonest <= 0)
 		{
 			return;
 		}
@@ -250,8 +251,8 @@ public class AlertEngine
 		if (left > 0 && left <= com.slayersuite.history.FloorLootMath.URGENT_MS && floorWarnedFor != soonest)
 		{
 			floorWarnedFor = soonest;
-			long going = h.getFloorSoonestValue() > 0 ? h.getFloorSoonestValue() : value;
-			raise(AlertKind.FLOOR_LOOT, com.slayersuite.trip.TripMath.formatK(going) + " gp of yours on the floor vanishes in " + (left / 1000) + "s");
+			long going = h.getFloorSoonestValue() > 0 || named != null ? h.getFloorSoonestValue() : value;
+			raise(AlertKind.FLOOR_LOOT, com.slayersuite.history.FloorLootMath.what(named, going) + " of yours on the floor " + (named != null && going > 0 ? "vanish" : "vanishes") + " in " + (left / 1000) + "s");
 		}
 	}
 

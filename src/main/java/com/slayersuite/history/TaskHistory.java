@@ -2196,6 +2196,25 @@ public class TaskHistory
 	/** Value of the drop(s) that vanish first. */
 	@Getter
 	private volatile long floorSoonestValue;
+	/** An always-marked drop among those that vanish first, by name; null when there is none. Most are worth nothing in gp. */
+	@Getter
+	private volatile String floorSoonestName;
+	/** An always-marked drop of yours on the floor, by name; null when there is none. */
+	@Getter
+	private volatile String floorMarkedName;
+	private final MarkedDrops.Memo alwaysMarked = new MarkedDrops.Memo();
+
+	private String floorItemName(int id)
+	{
+		try
+		{
+			return itemManager.getItemComposition(id).getName();
+		}
+		catch (RuntimeException e)
+		{
+			return "";
+		}
+	}
 
 	private void refreshFloor()
 	{
@@ -2203,12 +2222,21 @@ public class TaskHistory
 		long soonest = Long.MAX_VALUE;
 		long soonValue = 0;
 		long min = config.floorLootMin();
+		String list = config.floorLootAlways();
+		String soonName = null;
+		String anyName = null;
 		long now = System.currentTimeMillis();
 		WorldView wv = client.getTopLevelWorldView();
 		Tile[][][] tiles = wv == null || wv.getScene() == null ? null : wv.getScene().getTiles();
 		for (long[] d : floorDrops())
 		{
-			if (d[5] < min || d[6] <= now)
+			if (d[6] <= now)
+			{
+				continue;
+			}
+			// a drop on the always-mark list counts whatever it is worth: a shard or a totem piece has no price
+			boolean always = alwaysMarked.listed(list, (int) d[3], this::floorItemName);
+			if (d[5] < min && !always)
 			{
 				continue;
 			}
@@ -2219,16 +2247,32 @@ public class TaskHistory
 				continue;
 			}
 			value += d[5];
+			String name = always ? floorItemName((int) d[3]) : null;
+			if (name != null && name.isEmpty())
+			{
+				name = null;
+			}
+			if (anyName == null)
+			{
+				anyName = name;
+			}
 			if (d[6] < soonest)
 			{
 				soonest = d[6];
 				soonValue = d[5];
+				soonName = name;
 			}
 			else if (d[6] == soonest)
 			{
 				soonValue += d[5];
+				if (soonName == null)
+				{
+					soonName = name;
+				}
 			}
 		}
+		floorSoonestName = soonName;
+		floorMarkedName = anyName;
 		floorValue = value;
 		floorSoonestAt = soonest == Long.MAX_VALUE ? 0 : soonest;
 		floorSoonestValue = soonest == Long.MAX_VALUE ? 0 : soonValue;
