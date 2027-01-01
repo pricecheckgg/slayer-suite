@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.inject.Inject;
+import javax.inject.Singleton;
 import net.runelite.api.Client;
 import net.runelite.api.Perspective;
 import net.runelite.api.Point;
@@ -32,6 +33,7 @@ import net.runelite.client.ui.overlay.OverlayUtil;
  * time until it vanishes. Only drops the loot log saw fall from a task monster, and only while the
  * item is really on that tile (or one beside it, where a big monster died).
  */
+@Singleton
 public class FloorLootOverlay extends Overlay
 {
 	private static final Color GOLD = Palette.GOLD;
