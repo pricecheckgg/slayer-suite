@@ -38,13 +38,15 @@ import net.runelite.client.eventbus.Subscribe;
  * runs out of memory gets smaller searches instead of the same failure every second.
  *
  * Searches write into buffers that belong to the search thread and are used again from one search
- * to the next; see SearchThread and SearchBuffers.
+ * to the next; see SearchThread and SearchBuffers. Before each search SearchBudget sizes it to the
+ * heap that is free, so a client short of memory gets a smaller search or none, not a failure.
  */
 @Slf4j
 @Singleton
 public class RouteService
 {
-	private static final int MAX_EXPANSIONS = 1_500_000;
+	/** Tiles a search may look at: fewer on a small heap. */
+	private static final int MAX_EXPANSIONS = SearchBudget.cap(Runtime.getRuntime().maxMemory());
 	private static final long SEARCH_BUDGET_NANOS = 4_000_000_000L;
 	/**
 	 * The search thread ends after this long without a search, and the buffers it owns go with it.
@@ -92,6 +94,7 @@ public class RouteService
 	private boolean guiding;
 	private volatile long lowMemoryUntilMs;
 	private volatile boolean memoryWarned;
+	private volatile boolean headroomWarned;
 	private long estimateSignature;
 	private long estimateAtMs;
 	private volatile Map<String, Integer> estimateResult;
@@ -323,7 +326,7 @@ public class RouteService
 		final TransportTable tt = table;
 		final List<Target> list = new ArrayList<>(targets);
 		final long deadline = System.nanoTime() + ESTIMATE_BATCH_NANOS;
-		final int budget = Math.min(ESTIMATE_EXPANSIONS, expansions(MAX_EXPANSIONS));
+		final int wanted = Math.min(ESTIMATE_EXPANSIONS, expansions(MAX_EXPANSIONS));
 		estimating = executor.submit(() ->
 		{
 			SearchBuffers buffers = SearchThread.buffers();
@@ -342,6 +345,12 @@ public class RouteService
 				}
 				try
 				{
+					int budget = fit(wanted, buffers);
+					if (budget == 0)
+					{
+						out.put(t.key, -1);
+						continue;
+					}
 					int goal = Router.walkableNear(m, t.tile);
 					Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, t.landings, keepOut, budget, Math.min(ESTIMATE_BUDGET_NANOS, left), 0, buffers);
 					out.put(t.key, made != null && made.reached() ? made.ticks : -1);
@@ -398,6 +407,29 @@ public class RouteService
 	private int expansions(int wanted)
 	{
 		return System.currentTimeMillis() < lowMemoryUntilMs ? Math.min(wanted, LOW_MEMORY_EXPANSIONS) : wanted;
+	}
+
+	/**
+	 * Tiles the search about to start may look at with the heap as it is: the number wanted when
+	 * there is room, fewer when the heap is nearly full, 0 when the search should not run at all.
+	 * Search thread, just before the search.
+	 */
+	private int fit(int wanted, SearchBuffers buffers)
+	{
+		Runtime rt = Runtime.getRuntime();
+		long headroom = SearchBudget.headroom(rt.maxMemory(), rt.totalMemory(), rt.freeMemory());
+		int fit = SearchBudget.fit(wanted, headroom, buffers.heldBytes());
+		if (fit == 0)
+		{
+			// nothing will search with them for now, and the client needs the room more
+			buffers.release();
+		}
+		if (fit < wanted && !headroomWarned)
+		{
+			headroomWarned = true;
+			log.warn("Slayer Suite: the client has {} MB of memory free, so routes are searched over a smaller area, or not at all, until there is more", headroom >> 20);
+		}
+		return fit;
 	}
 
 	/** A search died for lack of heap: search a smaller area for a while, and rest altogether if even that fails. */
@@ -670,12 +702,18 @@ public class RouteService
 		final boolean keepOut = config.avoidWilderness();
 		final int walkUpTo = Math.max(100, config.floorPathMaxDistance());
 		final List<Planner.Landing> l = landings;
-		final int budget = expansions(MAX_EXPANSIONS);
+		final int wanted = expansions(MAX_EXPANSIONS);
 		pending = executor.submit(() ->
 		{
 			SearchBuffers buffers = SearchThread.buffers();
 			try
 			{
+				int budget = fit(wanted, buffers);
+				if (budget == 0)
+				{
+					// no room for a search: the plan stays as it is, and the policy asks again in its own time
+					return;
+				}
 				Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, l, keepOut, budget, SEARCH_BUDGET_NANOS, walkUpTo, buffers);
 				if (to.equals(target))
 				{
