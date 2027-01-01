@@ -244,7 +244,8 @@ public class SlayerSuitePlugin extends Plugin
 		try
 		{
 			sounds.setDirectory(getPluginDirectory().joinSegment("sounds"));
-			transportLearner.setFile(getPluginDirectory().joinSegment("learned-transports.tsv"));
+			// a new file: the old one could hold teleports taken for ways through the last object clicked
+			transportLearner.setFile(getPluginDirectory().joinSegment("learned-ways.tsv"));
 			log.debug("Slayer Suite: custom sounds are read from {}", sounds.getDirectory());
 		}
 		catch (java.io.IOException | RuntimeException e)

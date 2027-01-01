@@ -25,16 +25,23 @@ import net.runelite.client.util.Filepath;
 import net.runelite.client.util.Text;
 
 /**
- * Learns a transport the first time you use one the tables do not know: you click an object and
- * a moment later you are somewhere you could not have walked to. The pair is kept in
- * learned-transports.tsv under the plugin's folder, in the tables' own layout, and routes use it
- * from then on.
+ * Learns a transport the first time you use one the tables do not know: you click an object beside you and
+ * a moment later you are somewhere you could not have walked to. The pair is kept in learned-ways.tsv under
+ * the plugin's folder, in the tables' own layout, and routes use it from then on. A teleport is not a
+ * transport: any other click between the object and the jump calls the watch off, and so does an object you
+ * were not standing at.
  */
 @Slf4j
 @Singleton
 public class TransportLearner
 {
 	private static final int WATCH_TICKS = 25;
+	/** How far from the clicked object's tile you may stand when the jump comes. Big objects are named by one corner. */
+	static final int BESIDE_TILES = 5;
+	/** Object options that never carry you anywhere. */
+	private static final Set<String> STAY_PUT = new HashSet<>(java.util.Arrays.asList(
+		"bank", "collect", "deposit", "search", "pray", "pray-at", "examine", "read", "smelt", "cook", "chop down", "mine", "pick",
+		"take", "fill", "craft-rune", "use-quickly", "steal-from", "check", "inspect", "fire", "repair", "pick-up", "set up"));
 	private static final String HEADER = "# Origin\tDestination\tmenuOption menuTarget objectID\tSkills\tItems\tQuests\tVarbits\tVarPlayers\tDuration\tDisplay info";
 
 	private final Client client;
@@ -46,6 +53,9 @@ public class TransportLearner
 	private String clickOption;
 	private String clickTarget;
 	private int clickTick = -1;
+	/** The clicked object's tile, packed; the jump must start beside it. */
+	private int clickTile = Integer.MIN_VALUE;
+	private boolean loaded;
 	private final Set<Integer> announced = new HashSet<>();
 
 	@Inject
@@ -64,10 +74,12 @@ public class TransportLearner
 	public void load()
 	{
 		Filepath f = file;
-		if (f == null || !f.exists())
+		if (loaded || f == null || !f.exists())
 		{
+			// once a session: the route service keeps what it was given when the plugin is turned off and on
 			return;
 		}
+		loaded = true;
 		try (InputStream in = f.openInputStream())
 		{
 			List<Transport> learned = TransportTable.parse(in, Transport.Kind.LEARNED);
@@ -86,6 +98,9 @@ public class TransportLearner
 	@Subscribe
 	public void onMenuOptionClicked(MenuOptionClicked e)
 	{
+		// any click ends the watch on the last object: a spell, a tablet or a jewellery teleport after a
+		// bank booth is not a way through the booth
+		clickTick = -1;
 		MenuAction a = e.getMenuAction();
 		if (a != MenuAction.GAME_OBJECT_FIRST_OPTION && a != MenuAction.GAME_OBJECT_SECOND_OPTION && a != MenuAction.GAME_OBJECT_THIRD_OPTION
 			&& a != MenuAction.GAME_OBJECT_FOURTH_OPTION && a != MenuAction.GAME_OBJECT_FIFTH_OPTION)
@@ -93,14 +108,38 @@ public class TransportLearner
 			return;
 		}
 		String option = e.getMenuOption() == null ? "" : Text.removeTags(e.getMenuOption()).trim();
-		if (option.isEmpty() || option.equalsIgnoreCase("Examine") || option.equalsIgnoreCase("Walk here") || option.equalsIgnoreCase("Cancel"))
+		if (!mayCarry(option))
 		{
 			return;
 		}
+		WorldView wv = client.getTopLevelWorldView();
+		if (wv == null)
+		{
+			return;
+		}
+		net.runelite.api.coords.WorldPoint at = net.runelite.api.coords.WorldPoint.fromScene(wv, e.getParam0(), e.getParam1(), wv.getPlane());
+		clickTile = Packed.of(at);
 		clickObject = e.getId();
 		clickOption = option;
 		clickTarget = e.getMenuTarget() == null ? "" : Text.removeTags(e.getMenuTarget()).trim();
 		clickTick = tick;
+	}
+
+	/** Whether an object's option can be a way somewhere. Banking, searching, skilling and the like never are. */
+	static boolean mayCarry(String option)
+	{
+		if (option == null)
+		{
+			return false;
+		}
+		String o = option.trim().toLowerCase(java.util.Locale.ROOT);
+		return !o.isEmpty() && !o.equals("walk here") && !o.equals("cancel") && !STAY_PUT.contains(o);
+	}
+
+	/** Whether a jump that began on this tile began at the clicked object: same floor, a few tiles at most. */
+	static boolean beside(int from, int objectTile)
+	{
+		return objectTile != Integer.MIN_VALUE && Packed.plane(from) == Packed.plane(objectTile) && Packed.chebyshev(from, objectTile) <= BESIDE_TILES;
 	}
 
 	@Subscribe
@@ -124,7 +163,10 @@ public class TransportLearner
 			boolean jump = Packed.plane(here) != Packed.plane(lastTile) || Packed.chebyshev(here, lastTile) > 2;
 			if (jump)
 			{
-				learn(lastTile, here);
+				if (beside(lastTile, clickTile))
+				{
+					learn(lastTile, here);
+				}
 				clickTick = -1;
 			}
 		}
