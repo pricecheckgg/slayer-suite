@@ -1,7 +1,6 @@
 package com.slayersuite.advisor;
 
 import com.slayersuite.SlayerSuiteConfig;
-import com.slayersuite.alerts.AlertEngine;
 import com.slayersuite.data.ItemGroups;
 import com.slayersuite.data.ItemRule;
 import com.slayersuite.data.LocationRecord;
@@ -13,10 +12,8 @@ import com.slayersuite.history.TaskHistory;
 import com.slayersuite.history.TaskStats;
 import com.slayersuite.readiness.Missing;
 import com.slayersuite.readiness.ReadinessChecker;
-import com.slayersuite.sounds.SoundPlayer;
 import com.slayersuite.task.GameTaskTable;
 import com.slayersuite.task.SlayerMode;
-import com.slayersuite.task.TaskFinished;
 import com.slayersuite.task.TaskModifier;
 import com.slayersuite.task.TaskTracker;
 import com.slayersuite.trip.TripTracker;
@@ -72,7 +69,6 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Experience;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
-import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
@@ -128,9 +124,6 @@ public class SlayerSuitePanel extends PluginPanel
 	private final PluginOverlap overlap;
 	private final SlayerMode mode;
 	private final TripTracker trip;
-	private final EventBus eventBus;
-	private final AlertEngine alerts;
-	private final SoundPlayer sounds;
 	private final ItemManager itemManager;
 
 	private final JPanel content = new JPanel();
@@ -154,13 +147,10 @@ public class SlayerSuitePanel extends PluginPanel
 	@Inject
 	public SlayerSuitePanel(Advisor advisor, TaskTracker tracker, TaskHistory history, ReadinessChecker readiness, SlayerDataset dataset,
 		SlayerSuiteConfig config, ConfigManager configManager, ClientThread clientThread, HouseScanner house, PluginOverlap overlap, SlayerMode mode, TripTracker trip,
-		EventBus eventBus, AlertEngine alerts, SoundPlayer sounds, ItemManager itemManager)
+		ItemManager itemManager)
 	{
 		super(true);
 		this.itemManager = itemManager;
-		this.eventBus = eventBus;
-		this.alerts = alerts;
-		this.sounds = sounds;
 		this.trip = trip;
 		this.mode = mode;
 		this.house = house;
@@ -505,9 +495,6 @@ public class SlayerSuitePanel extends PluginPanel
 		page.add(gap(10));
 		page.add(title("History"));
 		page.add(historyCard());
-		page.add(gap(10));
-		page.add(title("Test", null, "Each button shows the real thing. Nothing is recorded."));
-		page.add(testCard());
 		return page;
 	}
 
@@ -1029,30 +1016,6 @@ public class SlayerSuitePanel extends PluginPanel
 			row.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
 			p.add(tip(row, PanelText.historyWhy(t)));
 		}
-		return p;
-	}
-
-	private JPanel testCard()
-	{
-		JPanel p = card(false);
-		JPanel row = new Row(new GridLayout(0, 2, 4, 4));
-		String task = tracker.hasTask() ? tracker.getTaskName() : "Test task";
-		JButton done = button("Task complete", "The task complete card and its sound.");
-		done.addActionListener(e -> clientThread.invokeLater(() -> eventBus.post(new TaskFinished(task, 20, 12, true))));
-		JButton sup = button("Superior", "The whole superior alert on the nearest monster.");
-		sup.addActionListener(e -> clientThread.invokeLater(tracker::testSuperior));
-		JButton level = button("Level up", "The level up card.");
-		level.addActionListener(e -> clientThread.invokeLater(history::testLevelUp));
-		JButton alert = button("Alert", "A critical alert: banner, notification and beep.");
-		alert.addActionListener(e -> clientThread.invokeLater(alerts::testAlert));
-		JButton sound = button("Sound", "The task done sound on its own.");
-		sound.addActionListener(e -> sounds.play(SoundPlayer.Sound.TASK_DONE, config.soundVolume()));
-		row.add(done);
-		row.add(sup);
-		row.add(level);
-		row.add(alert);
-		row.add(sound);
-		p.add(row);
 		return p;
 	}
 

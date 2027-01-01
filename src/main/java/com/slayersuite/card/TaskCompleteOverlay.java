@@ -230,7 +230,7 @@ public class TaskCompleteOverlay extends Overlay
 		long time = Math.max(history.getAssignmentMs(), tracker.timeOnTaskMillis());
 		if (e.isTest() && kills == 0)
 		{
-			// the test button before any kill on this assignment: sample numbers so the whole card shows
+			// a test before any kill on this assignment: sample numbers so the whole card shows
 			TaskRecord rec = tracker.getRecord();
 			kills = tracker.getInitial() > 0 ? tracker.getInitial() : 150;
 			double perKill = 300;

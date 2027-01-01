@@ -86,7 +86,7 @@ Slaying mode and the overlapping-plugins notice sit above the sections. When ano
 
 ## Try the displays
 
-Press the buttons at the bottom of the panel, or type in the chat box:
+Type in the chat box:
 
 | Command | What it does |
 |---|---|

@@ -19,6 +19,6 @@ public class LevelReached
 	List<TaskHistory.LootItem> loot;
 	long missedValue;
 	List<TaskHistory.LootItem> missed;
-	/** Fired by the test button: show everything, record nothing. */
+	/** Fired by a test: show everything, record nothing. */
 	boolean test;
 }
