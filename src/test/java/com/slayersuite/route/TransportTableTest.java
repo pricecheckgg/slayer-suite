@@ -76,7 +76,7 @@ public class TransportTableTest
 	@Test
 	public void tablesAreLargeAndShortcutsCarryAgilityLevels()
 	{
-		assertTrue(table.size() > 6000);
+		assertTrue(table.size() > 9000);
 		int shortcuts = 0;
 		for (Transport t : table.all())
 		{
@@ -86,7 +86,7 @@ public class TransportTableTest
 				assertTrue(t.skills.getOrDefault(Skill.AGILITY, 0) >= 1);
 			}
 		}
-		assertTrue(shortcuts > 600);
+		assertTrue(shortcuts > 900);
 	}
 
 	@Test
@@ -378,6 +378,69 @@ public class TransportTableTest
 		{
 			assertTrue(t.toString(), t.quests.contains(Quest.THE_GRAND_TREE));
 		}
+	}
+
+	@Test
+	public void aRingAndATreeThatOpenOnceVisitedAskForTheVisit()
+	{
+		// only the landing rows say so: Grimstone's ring and Laguna Aurorae's tree
+		Transport grimstone = at(table.stops(Transport.Kind.FAIRY_RING), 2926, 10455, 0);
+		assertFalse(grimstone.needsItems);
+		assertEquals("DLP", grimstone.display);
+		assertEquals(1, grimstone.varbits.size());
+		assertEquals(19564, grimstone.varbits.get(0).id);
+		assertTrue(grimstone.varbits.get(0).holds(1) && !grimstone.varbits.get(0).holds(0));
+		Transport laguna = at(table.stops(Transport.Kind.SPIRIT_TREE), 1202, 2785, 0);
+		assertFalse(laguna.needsItems);
+		assertTrue(laguna.quests.contains(Quest.PANDEMONIUM));
+		assertEquals(1, laguna.varbits.size());
+		assertEquals(19573, laguna.varbits.get(0).id);
+		assertTrue(laguna.varbits.get(0).holds(1) && !laguna.varbits.get(0).holds(0));
+	}
+
+	@Test
+	public void chartersAskForSailingWhereTheTableDoes()
+	{
+		// Aldarin to Port Roberts: 50 Sailing and the port visited, at full fare and at the Cabin Fever fare
+		int ships = 0;
+		for (Transport t : table.from(Packed.of(1455, 2968, 0)))
+		{
+			if (t.kind == Transport.Kind.CHARTER && t.destination == Packed.of(1871, 3309, 0))
+			{
+				ships++;
+				assertFalse(t.needsItems);
+				assertEquals(50, (int) t.skills.get(Skill.SAILING));
+				assertEquals(1, t.varbits.size());
+				assertEquals(18152, t.varbits.get(0).id);
+			}
+		}
+		assertTrue(ships >= 1);
+	}
+
+	@Test
+	public void theWayIntoThePoisonWasteSewerAsksForItsQuest()
+	{
+		// upstream's rows and the plugin's own row for the same entrance: none may be a free way in
+		int ways = 0;
+		for (int y = 3100; y <= 3101; y++)
+		{
+			for (Transport t : table.from(Packed.of(2321, y, 0)))
+			{
+				if (t.destination == Packed.of(1473, 4238, 0))
+				{
+					ways++;
+					assertTrue(t.toString(), t.quests.contains(Quest.THE_PATH_OF_GLOUPHRIE));
+				}
+			}
+		}
+		assertTrue(ways >= 3);
+		// and the way out is there for anyone inside
+		boolean out = false;
+		for (Transport t : table.from(Packed.of(1473, 4237, 0)))
+		{
+			out |= t.destination == Packed.of(2321, 3100, 0) && !t.needsItems && t.quests.isEmpty();
+		}
+		assertTrue(out);
 	}
 
 	@Test

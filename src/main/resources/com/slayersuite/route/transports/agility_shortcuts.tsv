@@ -167,6 +167,13 @@
 1609 10061 0	1613 10070 0	Jump-to Stone 28893	28 Agility					
 1324 3777 0	1324 3785 0	Climb Rocks 34397	29 Agility				8	
 1324 3785 0	1324 3777 0	Climb Rocks 34397	29 Agility				8	
+# Karuulm Slayer Dungeon: mysterious pipe from the entrance chamber to outside the Alchemical Hydra; leaving the chamber needs boots of stone, boots of brimstone, granite boots or the elite Kourend & Kebos diary								
+1315 10214 0	1346 10232 0	Enter Mysterious pipe 34655	88 Agility	23037=1|22951=1|21643=1			5	
+1315 10214 0	1346 10232 0	Enter Mysterious pipe 34655	88 Agility		7928=1		5	
+1316 10213 0	1346 10232 0	Enter Mysterious pipe 34655	88 Agility	23037=1|22951=1|21643=1			5	
+1316 10213 0	1346 10232 0	Enter Mysterious pipe 34655	88 Agility		7928=1		5	
+1346 10232 0	1315 10214 0	Enter Mysterious pipe 34655	88 Agility				5	
+1345 10231 0	1315 10214 0	Enter Mysterious pipe 34655	88 Agility				5	
 # Agility Pyramid: ascent and exit								
 # shortcut: uncaptured obstacle durations are estimates, replace after timed captures.								
 3355 2830 0	3355 2833 1	Climb-up Stairs 10857	30 Agility				2	
@@ -344,14 +351,13 @@
 1586 3261 0	1591 3257 0	Climb Rock 56983	45 Agility				8	
 2400 4402 0	2400 4404 0	Squeeze-past Jutting wall 17002	46 Agility				2	
 2400 4404 0	2400 4402 0	Squeeze-past Jutting wall 17002	46 Agility				2	
-3046 10326 0	3048 10336 0	Use Crevice 17030	46 Agility		6312=1		6	
+3046 10326 0	3048 10336 0	Use Crevice 17030	46 Agility		4467=1		6	
 2900 3680 0	2903 3680 0	Climb Rocks 16524	47 Agility					
 2903 3680 0	2900 3680 0	Climb Rocks 16524	47 Agility					
 2901 3679 0	2903 3680 0	Climb Rocks 16524	47 Agility					
 2902 3681 0	2900 3680 0	Climb Rocks 16524	47 Agility					
 1465 3128 0	1455 3128 0	Climb Rocks 51931	47 Agility				8	
 1455 3128 0	1465 3128 0	Climb Rocks 51931	47 Agility				8	
-2449 3155 0	2444 3165 0	Cross Stepping stone 10662	47 Agility			328=15	5	
 2722 3592 0	2722 3596 0	Walk-across Log balance 16542	48 Agility				4	
 2722 3596 0	2722 3592 0	Walk-across Log balance 16540	48 Agility				4	
 3246 3179 0	3259 3179 0	Jump-to Broken Raft 17069	48 Agility					
@@ -425,6 +431,10 @@
 1631 3813 1	1631 3811 0	Jump-down Railing 28373	52 Agility					
 1633 3813 1	1633 3811 0	Jump-down Railing 28374	52 Agility					
 1635 3813 1	1635 3811 0	Jump-down Railing 28373	52 Agility					
+# Great Conch eastern plateau								
+# shortcut: landing tiles inferred from obstacle placements; confirm with in-game captures.								
+3235 2390 0	3235 2386 0	Climb Rocks 57931	52 Agility				3	
+3235 2386 0	3235 2390 0	Climb Rocks 57932	52 Agility				3	
 2874 3133 0	2874 3127 0	Grapple Strong Tree 17074	53 Agility;42 Ranged;21 Strength	CROSSBOW=1&MITH_GRAPPLE=1				
 2874 3127 0	2874 3133 0	Grapple Strong Tree 17074	53 Agility;42 Ranged;21 Strength	CROSSBOW=1&MITH_GRAPPLE=1				
 2874 3136 0	2874 3142 0	Grapple Strong Tree 17074	53 Agility;42 Ranged;21 Strength	CROSSBOW=1&MITH_GRAPPLE=1				
@@ -435,6 +445,10 @@
 3396 3155 0	3391 3155 0	Climb Rocks 62404	54 Agility					
 2573 3859 0	2575 3861 0	Cross Stepping stone 11768	55 Agility					
 2575 3861 0	2573 3859 0	Cross Stepping stone 11768	55 Agility					
+# Cape Conch								
+# shortcut: landing tiles inferred from obstacle placements; confirm with in-game captures.								
+3272 2333 0	3272 2327 0	Climb Rocks 57929	55 Agility				3	
+3272 2327 0	3272 2333 0	Climb Rocks 57930	55 Agility				3	
 2682 9548 0	2690 9547 0	Cross Stepping stone 19040	56 Agility				4	
 2697 9525 0	2695 9533 0	Cross Stepping stone 19040	56 Agility				4	
 2188 3162 0	2188 3165 0	Enter Dense forest 3999	56 Agility				4	
@@ -495,6 +509,10 @@
 2598 9494 0	2598 9489 0	Swing across Monkeybars 23567	57 Agility				6	
 2599 9489 0	2599 9494 0	Swing across Monkeybars 23567	57 Agility				6	
 2599 9494 0	2599 9489 0	Swing across Monkeybars 23567	57 Agility				6	
+# Great Conch eastern rocks								
+# shortcut: landing tiles inferred from obstacle placements; confirm with in-game captures.								
+3254 2398 0	3260 2398 0	Climb Rocks 57933	57 Agility				3	
+3260 2398 0	3254 2398 0	Climb Rocks 57934	57 Agility				3	
 3670 9888 3	3671 9888 2	Jump-down Weathered wall 16526	58 Agility					
 3671 9888 2	3670 9888 3	Jump-up Weathered wall 16525	58 Agility					
 2346 3300 0	2344 3294 0	Climb Rocks 16515	59 Agility				6	
@@ -535,6 +553,9 @@
 3422 3551 1	3422 3551 0	Climb-down Spikey chain 16538	61 Agility					
 3422 3549 1	3422 3549 0	Climb-down Spikey chain 16538	61 Agility					
 3423 3550 1	3423 3550 0	Climb-down Spikey chain 16538	61 Agility					
+# Great Conch stepping stone								
+3206 2395 0	3212 2395 0	Cross Stepping stone 57936	61 Agility				3	
+3212 2395 0	3206 2395 0	Cross Stepping stone 57936	61 Agility				3	
 3289 2700 0	3295 2700 0	Cross Stepping stone 43989	62 Agility					
 3295 2700 0	3289 2700 0	Cross Stepping stone 43989	62 Agility					
 3295 2704 0	3295 2708 0	Cross Stepping stone 43990	62 Agility					
@@ -571,7 +592,7 @@
 2918 3672 0	2915 3672 0	Climb Rocks 16545	64 Agility					
 2921 3672 0	2924 3673 0	Climb Rocks 16545	64 Agility					
 2924 3673 0	2921 3672 0	Climb Rocks 16545	64 Agility					
-2946 3678 0	2949 3681 0	Climb Rocks 16545	64 Agility					
+2946 3678 0	2950 3681 0	Climb Rocks 16545	64 Agility					
 3778 3821 0	3784 3821 0	Climb Up Rope anchor 30916	64 Agility				6	
 3784 3821 0	3778 3821 0	Climb Down Rope anchor 30917	64 Agility				6	
 1308 9782 0	1309 9786 0	Cross Stepping stone 57277	64 Agility					Shadows of Custodia
@@ -609,8 +630,6 @@
 2869 3428 0	2866 3428 0	Climb Rocks 62424	68 Agility					
 1761 3874 0	1761 3872 0	Climb Rocks 34741	69 Agility				2	
 1761 3872 0	1761 3874 0	Climb Rocks 34741	69 Agility				2	
-3565 3379 0	3562 3379 0	Jump-over Rocks 57666	69 Agility		7255=138			
-3562 3379 0	3565 3379 0	Jump-over Inconspicuous rocks (master) 29044	69 Agility		7255=138			
 3504 3559 0	3504 3562 0	Cross Bridge 57717	69 Agility		4441=2;5023=2		4	
 3504 3562 0	3504 3559 0	Cross Bridge 57716	69 Agility		4441=2;5023=2		4	
 3503 3559 0	3503 3562 0	Cross Bridge 57718	69 Agility		4441=2;5023=2		4	
@@ -657,6 +676,10 @@
 3035 9558 0	3026 9571 0	Enter Tunnel 42506	72 Agility				1	
 3036 9558 0	3026 9571 0	Enter Tunnel 42506	72 Agility				1	
 2841 3427 0	2841 3433 0	Swim-to Shore 62421	72 Agility					
+# Barrows dry stone wall								
+# shortcut: landing tiles inferred from obstacle placements; confirm with in-game captures.								
+3545 3282 0	3547 3282 0	Jump-Across Dry stone wall 53256	72 Agility					
+3547 3282 0	3545 3282 0	Jump-Across Dry stone wall 53256	72 Agility					
 1742 3854 0	1752 3854 0	Climb Rocks 27984	73 Agility				4	
 2838 3693 0	2844 3693 0	Climb Rocks 16464	73 Agility					
 2844 3693 0	2838 3693 0	Climb Rocks 16464	73 Agility					
@@ -711,6 +734,9 @@
 3339 2981 0	3348 2981 0	Climb-down Slope 62415	83 Agility					
 2832 3247 0	2832 3252 0	Climb Rocks 53234	84 Agility				6	
 2832 3252 0	2832 3247 0	Climb Rocks 53236	84 Agility				6	
+## Deepfin Mine dungeon crevice: 84 Agility								
+2076 9203 0	2082 9203 0	Squeeze-through Crevice 60146	84 Agility					
+2082 9203 0	2076 9203 0	Squeeze-through Crevice 60146	84 Agility					
 ## Iorwerth Dungeon southern gap: 84 Agility								
 3232 12420 0	3242 12420 0	Pass Tight Gap 36695	84 Agility					
 3242 12420 0	3232 12420 0	Pass Tight Gap 36694	84 Agility					
@@ -718,7 +744,216 @@
 2332 3252 0	2338 3253 0	Climb Rocks 16514	85 Agility				6	
 2547 3749 0	2547 3744 0	Climb Rocks 53252	85 Agility				5	
 2547 3744 0	2547 3749 0	Climb Rocks 53254	85 Agility				5	
+3565 3379 0	3562 3379 0	Jump-over Rocks 57666	86 Agility		7255=138			
+3562 3379 0	3565 3379 0	Jump-over Inconspicuous rocks (master) 29044	86 Agility		7255=138			
 3500 9510 2	3506 9505 2	Squeeze-through Crevice 16465	86 Agility					
 3506 9505 2	3500 9510 2	Squeeze-through Crevice 16465	86 Agility					
+# Brimhaven Dungeon vine to baby green dragons								
+2673 9583 0	2670 9582 2	Climb Vine 26880	87 Agility				5	
+2670 9583 2	2673 9583 0	Climb Vine 26882	87 Agility				5	
 2770 9340 0	2764 9339 0	Squeeze-through Crevice 53242	96 Agility					Legends' Quest
 2764 9339 0	2770 9340 0	Squeeze-through Crevice 53242	96 Agility					Legends' Quest
+# Viyeldi caves rocks: a long rope tied on once (varbit 11799) lets 91 Agility climb them; the rope back only exists once it is tied								
+2378 4714 0	2382 4714 0	Climb Rocks 40957	91 Agility		11799=1			Legends' Quest
+2378 4714 0	2382 4714 0	Use Long rope -> Rocks 40956	91 Agility	24790=1	11799=0			Legends' Quest
+2382 4714 0	2378 4714 0	Climb Rope 40959	91 Agility		11799=1			Legends' Quest
+								
+# The Graveyard								
+# shortcut: Endpoints and durations are estimates; verify in-game before upstream submission.								
+2759 4005 0	2762 4007 0	Jump Gap 63885	65 Agility		16952>46		3	
+2762 4007 0	2759 4005 0	Jump Gap 63885	65 Agility		16952>46		3	
+2768 4021 0	2772 4021 0	Jump Gap 63873	65 Agility		16952>46		3	
+2772 4021 0	2768 4021 0	Jump Gap 63874	65 Agility		16952>46		3	
+2776 4022 0	2780 4025 0	Jump Gap 63875	65 Agility		16952>46		3	
+2780 4025 0	2776 4022 0	Jump Gap 63876	65 Agility		16952>46		3	
+2784 4022 0	2788 4020 0	Jump Gap 63877	65 Agility		16952>46		3	
+2788 4020 0	2784 4022 0	Jump Gap 63878	65 Agility		16952>46		3	
+2808 4004 0	2808 4001 0	Jump Gap 63880	65 Agility		16952>46		3	
+2808 4001 0	2808 4004 0	Jump Gap 63881	65 Agility		16952>46		3	
+2813 3979 0	2813 3976 0	Jump Gap 63872	65 Agility		16952>46		3	
+2813 3976 0	2813 3979 0	Jump Gap 63872	65 Agility		16952>46		3	
+2795 3982 0	2795 3986 0	Jump Gap 63882	65 Agility		16952>46		3	
+2795 3986 0	2795 3982 0	Jump Gap 63882	65 Agility		16952>46		3	
+2775 4001 0	2772 3997 0	Jump Gap 63883	65 Agility		16952>46		3	
+2772 3997 0	2775 4001 0	Jump Gap 63884	65 Agility		16952>46		3	
+# Prison of Raeun: fixed platforms and whole sections, without lap-dependent debris tiles.								
+2721 10490 0	2723 10490 0	Jump Gap 63570	65 Agility		16952>46		3	
+2727 10493 0	2727 10508 0	Jump Gap 63571	65 Agility		16952>46		2	
+# First fixed pillar sequence.								
+2730 10512 0	2733 10512 0	Jump Gap 63596	65 Agility		16952>46		3	
+2733 10512 0	2735 10512 0	Jump Gap 63596	65 Agility		16952>46		3	
+2735 10512 0	2737 10512 0	Jump Gap 63596	65 Agility		16952>46		3	
+2737 10512 0	2739 10512 0	Jump Gap 63596	65 Agility		16952>46		3	
+2739 10512 0	2741 10512 0	Jump Gap 63596	65 Agility		16952>46		3	
+2741 10512 0	2743 10512 0	Jump Gap 63596	65 Agility		16952>46		3	
+2743 10512 0	2745 10512 0	Jump Gap 63596	65 Agility		16952>46		3	
+2745 10512 0	2747 10512 0	Jump Gap 63596	65 Agility		16952>46		3	
+2747 10512 0	2749 10512 0	Jump Gap 63596	65 Agility		16952>46		3	
+2749 10512 0	2752 10512 0	Jump Gap 63572	65 Agility		16952>46		8	
+# First floating-debris section: choose the safe boards for the current lap.								
+# shortcut: Debris costs favour direct routes; measure ticks if accurate travel times are needed.								
+2758 10512 0	2759 10543 0	Jump Gap 63573	65 Agility		16952>46		35	
+2755 10515 0	2755 10542 0	Jump Gap 63595	65 Agility		16952>46		20	
+2754 10547 0	2754 10551 0	Jump Gap 63574	65 Agility		16952>46		4	
+2753 10551 0	2747 10551 0	Jump Gap 63575	65 Agility		16952>46		4	
+2747 10553 0	2747 10557 0	Jump Gap 63576	65 Agility		16952>46		4	
+# Northern wall route bypasses the charged pillar jumps.								
+2747 10559 0	2720 10557 0	Jump Gap 63577	65 Agility		16952>46		30	
+2718 10557 0	2715 10556 0	Jump Gap 63578	65 Agility		16952>46		4	
+2714 10554 0	2713 10551 0	Jump Gap 63579	65 Agility		16952>46		4	
+2713 10549 0	2708 10548 0	Jump Gap 63580	65 Agility		16952>46		4	
+# Western wall route bypasses the charged pillar jumps.								
+2707 10550 0	2682 10547 0	Jump Gap 63581	65 Agility		16952>46		30	
+# Second floating-debris section: choose the safe boards for the current lap.								
+2682 10547 0	2684 10509 0	Jump Gap 63582	65 Agility		16952>46		38	
+2684 10547 0	2684 10509 0	Jump Gap 63595	65 Agility		16952>46		20	
+2687 10506 0	2716 10490 0	Jump Gap 63583	65 Agility		16952>46		30	
+# Western quest echo detour.								
+2680 10554 0	2678 10554 0	Jump Gap 63612	65 Agility		16952>46		3	
+2678 10554 0	2680 10554 0	Jump Gap 63612	65 Agility		16952>46		3	
+2675 10554 0	2672 10554 0	Jump Gap 63613	65 Agility		16952>46		3	
+2672 10554 0	2675 10554 0	Jump Gap 63613	65 Agility		16952>46		3	
+# Fixed charged pillars: only the floating-debris sections change each lap.								
+2746 10559 0	2742 10558 0	Jump Gap 63585	65 Agility		16952>46		4	
+2742 10558 0	2734 10558 0	Jump Gap 63586	65 Agility		16952>46		4	
+2734 10558 0	2728 10558 0	Jump Gap 63587	65 Agility		16952>46		4	
+2728 10558 0	2724 10558 0	Jump Gap 63588	65 Agility		16952>46		4	
+2724 10558 0	2720 10557 0	Jump Gap 63589	65 Agility		16952>46		4	
+2706 10547 0	2706 10543 0	Jump Gap 63590	65 Agility		16952>46		4	
+2706 10543 0	2698 10543 0	Jump Gap 63591	65 Agility		16952>46		4	
+2698 10543 0	2694 10547 0	Jump Gap 63592	65 Agility		16952>46		4	
+2694 10547 0	2688 10547 0	Jump Gap 63593	65 Agility		16952>46		4	
+# Ghostly sail fabric detour: shadow-realm visibility must be active.								
+2683 10501 0	2683 10498 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2683 10498 0	2683 10501 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2683 10498 0	2683 10490 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2683 10490 0	2683 10498 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2683 10490 0	2679 10490 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2679 10490 0	2683 10490 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2679 10490 0	2679 10484 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2679 10484 0	2679 10490 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2679 10484 0	2679 10480 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2679 10480 0	2679 10484 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2679 10480 0	2687 10480 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2687 10480 0	2679 10480 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2687 10480 0	2695 10480 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2695 10480 0	2687 10480 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2695 10480 0	2695 10486 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+2695 10486 0	2695 10480 0	Jump-to Ghostly markings 63597	65 Agility		16952>46;15152>0		4	
+# Eastern echo detours: captured platform jumps.								
+2761 10509 0	2762 10507 0	Jump Gap 63608	65 Agility		16952>46		4	
+2762 10507 0	2761 10509 0	Jump Gap 63608	65 Agility		16952>46		4	
+2760 10545 0	2760 10548 0	Jump Gap 63609	65 Agility		16952>46		4	
+2760 10548 0	2760 10545 0	Jump Gap 63609	65 Agility		16952>46		4	
+2760 10548 0	2760 10551 0	Jump Gap 63610	65 Agility		16952>46		4	
+2760 10551 0	2760 10548 0	Jump Gap 63610	65 Agility		16952>46		4	
+2763 10557 0	2763 10560 0	Jump Gap 63611	65 Agility		16952>46		4	
+2763 10560 0	2763 10557 0	Jump Gap 63611	65 Agility		16952>46		4	
+# Wyrmscraig								
+# shortcut: landing tiles inferred from the cache layout and durations estimated; confirm in game.								
+2550 2209 0	2554 2209 0	Climb Rocks 62266	54 Agility		15720=1		5	
+2554 2209 0	2550 2209 0	Climb Rocks 62267	54 Agility		15720=1		5	
+2584 2279 0	2584 2286 0	Cross Basalt stepping stone 62260	58 Agility				3	
+2584 2286 0	2584 2279 0	Cross Basalt stepping stone 62260	58 Agility				3	
+2559 7819 0	2553 7823 0	Climb Rockslide 60922	61 Agility		15464=178		2	
+2580 7767 0	2573 7767 0	Climb Rocks 60925	61 Agility				2	
+2565 2217 0	2565 2221 0	Cross Slippery basalt stepping stone 62262	62 Agility				2	
+2565 2221 0	2565 2217 0	Cross Slippery basalt stepping stone 62262	62 Agility				2	
+2656 7816 0	2658 7816 0	Crawl-through Bush 40787	64 Agility				2	
+2658 7816 0	2656 7816 0	Crawl-through Bush 40787	64 Agility				2	
+2666 7837 0	2668 7837 0	Crawl-through Bush 40787	64 Agility				2	
+2668 7837 0	2666 7837 0	Crawl-through Bush 40787	64 Agility				2	
+2614 2246 0	2614 2250 0	Cross Extra slippery basalt stepping stone 62261	72 Agility				2	
+2614 2250 0	2614 2246 0	Cross Extra slippery basalt stepping stone 62261	72 Agility				2	
+2571 7803 0	2571 7790 0	Jump-to Pillar 61117	73 Agility		15464=178;15445=1		3	
+2571 7790 0	2571 7803 0	Jump-to Pillar 61117	73 Agility		15464=178;15445=1		3	
+2553 7823 0	2559 7819 0	Descend Rockslide 60920	78 Agility				2	
+2573 7767 0	2580 7767 0	Descend Rocks 60924	78 Agility				2	
+# Brimhaven Agility Arena								
+# The single-blade walkways use normal walking. The other walk-triggered traps have no menu action.								
+# shortcut: plank routes use the middle of each platform edge until the active lane can be tracked.								
+2763 9546 3	2770 9546 3	Walk-across Balancing ledge 3559	1 Agility				9	
+2770 9546 3	2763 9546 3	Walk-across Balancing ledge 3561	1 Agility				9	
+2761 9548 3	2761 9555 3	Jump-on Pillar 3578	1 Agility				9	
+2761 9555 3	2761 9548 3	Jump-on Pillar 3578	1 Agility				9	
+2763 9557 3	2770 9557 3		1 Agility				9	
+2770 9557 3	2763 9557 3		1 Agility				9	
+2759 9559 3	2759 9566 3	Climb-across Hand holds 3583	20 Agility				10	
+2759 9566 3	2759 9559 3	Climb-across Hand holds 3583	20 Agility				10	
+2764 9568 3	2769 9568 3	Swing-on Rope swing 3566	1 Agility				4	
+2769 9568 3	2764 9568 3	Swing-on Rope swing 3566	1 Agility				4	
+2761 9573 3	2761 9574 3	Cross Floor spikes	20 Agility				4	
+2761 9574 3	2761 9573 3	Cross Floor spikes	20 Agility				4	
+2763 9579 3	2770 9579 3	Walk-on Log balance 3553	1 Agility				9	
+2770 9579 3	2763 9579 3	Walk-on Log balance 3557	1 Agility				9	
+2763 9590 3	2770 9590 3	Walk-across Balancing ledge 3559	1 Agility				9	
+2770 9590 3	2763 9590 3	Walk-across Balancing ledge 3561	1 Agility				9	
+2773 9546 3	2782 9546 3	Swing-across Monkey bars 3564	1 Agility				13	
+2782 9546 3	2773 9546 3	Swing-across Monkey bars 3564	1 Agility				13	
+2772 9551 3	2772 9552 3	Cross Floor spikes	20 Agility				4	
+2772 9552 3	2772 9551 3	Cross Floor spikes	20 Agility				4	
+2777 9557 3	2778 9557 3	Cross Spinning blades	40 Agility				5	
+2778 9557 3	2777 9557 3	Cross Spinning blades	40 Agility				5	
+2772 9559 3	2772 9566 3	Walk-on Balancing rope 3551	1 Agility				9	
+2772 9566 3	2772 9559 3	Walk-on Balancing rope 3551	1 Agility				9	
+2777 9568 3	2778 9568 3	Cross Darts	40 Agility				10	
+2778 9568 3	2777 9568 3	Cross Darts	40 Agility				10	
+2772 9569 3	2772 9578 3	Swing-across Monkey bars 3564	1 Agility				13	
+2772 9578 3	2772 9569 3	Swing-across Monkey bars 3564	1 Agility				13	
+2777 9579 3	2778 9579 3	Cross Spinning blades	40 Agility				5	
+2778 9579 3	2777 9579 3	Cross Spinning blades	40 Agility				5	
+2772 9584 3	2772 9585 3	Cross Pressure pad	20 Agility				4	
+2772 9585 3	2772 9584 3	Cross Pressure pad	20 Agility				4	
+2776 9590 3	2779 9590 3	Climb-over Low wall 3565	1 Agility				5	
+2779 9590 3	2776 9590 3	Climb-over Low wall 3565	1 Agility				5	
+2785 9544 3	2792 9544 3	Climb-across Hand holds 3583	20 Agility				10	
+2792 9544 3	2785 9544 3	Climb-across Hand holds 3583	20 Agility				10	
+2788 9557 3	2789 9557 3	Cross Darts	40 Agility				10	
+2789 9557 3	2788 9557 3	Cross Darts	40 Agility				10	
+2783 9561 3	2783 9564 3	Climb-over Low wall 3565	1 Agility				5	
+2783 9564 3	2783 9561 3	Climb-over Low wall 3565	1 Agility				5	
+2785 9568 3	2792 9568 3	Jump-on Pillar 3578	1 Agility				9	
+2792 9568 3	2785 9568 3	Jump-on Pillar 3578	1 Agility				9	
+2783 9573 3	2783 9574 3	Cross Spinning blades	40 Agility				5	
+2783 9574 3	2783 9573 3	Cross Spinning blades	40 Agility				5	
+2783 9581 3	2783 9588 3	Walk-on Balancing rope 3551	1 Agility				9	
+2783 9588 3	2783 9581 3	Walk-on Balancing rope 3551	1 Agility				9	
+2785 9592 3	2792 9592 3	Climb-across Hand holds 3583	20 Agility				10	
+2792 9592 3	2785 9592 3	Climb-across Hand holds 3583	20 Agility				10	
+2796 9546 3	2803 9546 3	Walk-across Balancing ledge 3559	1 Agility				9	
+2803 9546 3	2796 9546 3	Walk-across Balancing ledge 3561	1 Agility				9	
+2794 9548 3	2794 9555 3	Walk-on Balancing rope 3551	1 Agility				9	
+2794 9555 3	2794 9548 3	Walk-on Balancing rope 3551	1 Agility				9	
+2799 9557 3	2800 9557 3	Cross Pressure pad	20 Agility				4	
+2800 9557 3	2799 9557 3	Cross Pressure pad	20 Agility				4	
+2794 9558 3	2794 9567 3	Swing-across Monkey bars 3564	1 Agility				13	
+2794 9567 3	2794 9558 3	Swing-across Monkey bars 3564	1 Agility				13	
+2799 9568 3	2800 9568 3	Cross Floor spikes	20 Agility				4	
+2800 9568 3	2799 9568 3	Cross Floor spikes	20 Agility				4	
+2794 9573 3	2794 9574 3	Cross Darts	40 Agility				10	
+2794 9574 3	2794 9573 3	Cross Darts	40 Agility				10	
+2799 9579 3	2800 9579 3	Cross Pressure pad	20 Agility				4	
+2800 9579 3	2799 9579 3	Cross Pressure pad	20 Agility				4	
+2794 9581 3	2794 9588 3	Walk-on Log balance 3557	1 Agility				9	
+2794 9588 3	2794 9581 3	Walk-on Log balance 3553	1 Agility				9	
+2796 9590 3	2803 9590 3		1 Agility				9	
+2803 9590 3	2796 9590 3		1 Agility				9	
+2805 9548 3	2805 9555 3	Walk-on Log balance 3557	1 Agility				9	
+2805 9555 3	2805 9548 3	Walk-on Log balance 3553	1 Agility				9	
+2805 9561 3	2805 9564 3	Climb-over Low wall 3565	1 Agility				5	
+2805 9564 3	2805 9561 3	Climb-over Low wall 3565	1 Agility				5	
+2805 9570 3	2805 9577 3	Jump-on Pillar 3578	1 Agility				9	
+2805 9577 3	2805 9570 3	Jump-on Pillar 3578	1 Agility				9	
+2805 9582 3	2805 9587 3	Swing-on Rope swing 3566	1 Agility				4	
+2805 9587 3	2805 9582 3	Swing-on Rope swing 3566	1 Agility				4	
+# Grimstone Dungeon: uneven stone ledges to the frost dragons								
+2902 10454 0	2902 10456 0	Climb Uneven stone ledges 60120	83 Agility					
+2902 10456 0	2902 10454 0	Climb Uneven stone ledges 60120	83 Agility					
+								
+## Waterbirth Island Dungeon: one-way crevice to the chamber before the Kings' ladder, 81 Agility								
+1852 4406 3	1862 4406 1	Squeeze-Through Crevice 53258	81 Agility					
+								
+## Wilderness God Wars Dungeon: jutting wall between the cavern and the crevice down, 60 Agility								
+3066 10149 3	3066 10147 3	Pass Jutting wall 26768	60 Agility					
+3066 10147 3	3066 10149 3	Pass Jutting wall 26768	60 Agility					
+								

@@ -12,6 +12,13 @@ and the game's dock id, come from the same plugin's `sailing/moorings.tsv` at co
 a78c5f96b05ef324cde17b7f50d3c63ef8aeca59.
 They are used under the BSD 2-Clause License reproduced below.
 
+The tables and the patch list are upstream's files as they are. The map is upstream's file without
+its sea and sailing layers, which the routes do not read. `transports/extra-transports.tsv` is not
+upstream's: it is this plugin's own.
+
+Upstream's `LICENSE` file leaves the copyright line as the licence template's placeholder. The
+project's authors are named in its place below; the rest is upstream's text word for word.
+
 ```
 BSD 2-Clause License
 
