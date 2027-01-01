@@ -227,6 +227,9 @@ public class ReadinessChecker
 		{
 			return false;
 		}
+		// built once: the walk below asks every name in the bank
+		String spaced = want + " ";
+		String bracketed = want + "(";
 		for (Set<String> pool : java.util.Arrays.asList(held, bankNames, remembered))
 		{
 			if (pool.contains(want))
@@ -235,7 +238,7 @@ public class ReadinessChecker
 			}
 			for (String have : pool)
 			{
-				if ((have.startsWith(want + " ") || have.startsWith(want + "(")) && !DEAD_SUFFIX.matcher(have).find())
+				if ((have.startsWith(spaced) || have.startsWith(bracketed)) && !DEAD_SUFFIX.matcher(have).find())
 				{
 					return true;
 				}

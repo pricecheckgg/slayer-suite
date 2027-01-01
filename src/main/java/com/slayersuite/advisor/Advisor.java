@@ -89,6 +89,11 @@ public class Advisor
 	private volatile boolean rerank;
 	/** True while the pin is the plugin's own choice, so a better answer from the router may move it. */
 	private boolean autoPinned;
+	/** Whether you own a cannon, looked up once a tick and when a route is set: the floor overlay asks every frame. */
+	private boolean cannonOwned;
+	/** The cannon tile of the spot it was last worked out for; a spot's spawns do not move. */
+	private LocationRecord cannonTileFor;
+	private WorldPoint cannonTile;
 
 	@Inject
 	public Advisor(Client client, SlayerSuiteConfig config, TaskTracker tracker, AccountState account, TravelData travel, ReadinessChecker readiness, WorldMapPointManager mapPoints, EventBus eventBus, RouteService routes, LoopGuide loop, ClientThread clientThread, TravelPoints points)
@@ -491,7 +496,13 @@ public class Advisor
 	private void updateRoute()
 	{
 		WorldPoint wp = arrived ? null : destinationPoint();
-		WorldPoint cannon = wp == null ? null : cannonPoint();
+		WorldPoint cannon = null;
+		if (wp != null)
+		{
+			// a route is set between ticks too: look again, so it ends at the cannon tile when there is one
+			cannonOwned = account.ownsCannon();
+			cannon = cannonPoint();
+		}
 		routes.setTarget(cannon != null ? cannon : wp, wp == null ? Collections.emptyList() : landings(destination));
 	}
 
@@ -928,18 +939,31 @@ public class Advisor
 	/**
 	 * Where to set the cannon at the pinned spot: the tile covering the most spawns within its
 	 * reach, when you own one, prefer cannon spots, the spot allows a cannon and the monsters are
-	 * not immune. Null otherwise.
+	 * not immune. Null otherwise. The floor overlay asks every frame, so nothing here walks the
+	 * bank or the spawns: owning a cannon is read from the last tick's answer and the tile is kept
+	 * for the spot. Client thread.
 	 */
 	public WorldPoint cannonPoint()
 	{
 		LocationRecord loc = destination;
-		com.slayersuite.data.TaskRecord rec = tracker.getRecord();
-		if (loc == null || !config.preferCannon() || !account.ownsCannon() || !Boolean.TRUE.equals(loc.getCannon()) || (rec != null && (rec.cannonImmune() || rec.cannonWorth() < 0.3)))
+		if (loc == null || !cannonOwned || !cannonSuits(loc, config.preferCannon(), tracker.getRecord()))
 		{
 			return null;
 		}
-		int[] tile = loc.cannonTile();
-		return tile == null ? null : new WorldPoint(tile[0], tile[1], loc.getPlane() == null ? 0 : loc.getPlane());
+		if (cannonTileFor != loc)
+		{
+			int[] tile = loc.cannonTile();
+			cannonTile = tile == null ? null : new WorldPoint(tile[0], tile[1], loc.getPlane() == null ? 0 : loc.getPlane());
+			cannonTileFor = loc;
+		}
+		return cannonTile;
+	}
+
+	/** Whether a cannon belongs at the spot at all, before asking if you own one: the spot allows it, you prefer cannon spots, and the monsters are neither immune nor too weak to be worth one. */
+	static boolean cannonSuits(LocationRecord loc, boolean preferCannon, com.slayersuite.data.TaskRecord rec)
+	{
+		return loc != null && preferCannon && Boolean.TRUE.equals(loc.getCannon())
+			&& (rec == null || !(rec.cannonImmune() || rec.cannonWorth() < 0.3));
 	}
 
 	/** True when the spot is guided by its travel landing rather than its own coordinates. */
@@ -1245,6 +1269,7 @@ public class Advisor
 	@Subscribe
 	public void onGameTick(GameTick t)
 	{
+		cannonOwned = account.ownsCannon();
 		routes.setFairyRingsUsable(account.fairyRingsUsable());
 		if (rerank)
 		{
