@@ -18,6 +18,9 @@ final class FakeStore implements ProfileStore
 	final List<String> writes = new ArrayList<>();
 	int reads;
 	int listings;
+	/** When set, every write made while the calling thread holds this object's lock is counted. */
+	Object lock;
+	int writesUnderLock;
 
 	@Override
 	public String profile()
@@ -41,6 +44,10 @@ final class FakeStore implements ProfileStore
 			return;
 		}
 		writes.add(profile + " " + key);
+		if (lock != null && Thread.holdsLock(lock))
+		{
+			writesUnderLock++;
+		}
 		put(profile, key, value);
 	}
 

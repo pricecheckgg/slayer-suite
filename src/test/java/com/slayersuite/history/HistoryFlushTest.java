@@ -1,6 +1,8 @@
 package com.slayersuite.history;
 
+import com.slayersuite.task.AssignmentStarted;
 import com.slayersuite.task.PointsSpent;
+import com.slayersuite.task.TaskFinished;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -66,6 +68,26 @@ public class HistoryFlushTest
 
 		assertEquals(1, store.writes.size());
 		assertEquals(A + " ledger", store.writes.get(0));
+	}
+
+	@Test
+	public void nothingIsWrittenWhileTheHistoryIsLocked()
+	{
+		// a write tells every plugin of the change; the side panel waits for this lock on the Swing thread
+		store.lock = history;
+		history.open(A, "abyssal-demons", "Abyssal demons");
+		history.getCurrent().setSuperiors(2);
+		history.onPointsSpent(new PointsSpent(PointsSpent.Kind.SKIP, 30, "Abyssal demons", 270));
+		history.onPointsSpent(new PointsSpent(PointsSpent.Kind.OTHER, 50, null, 220));
+		history.onTaskFinished(new TaskFinished("Abyssal demons", 15, 7));
+		history.onAssignmentStarted(new AssignmentStarted("Abyssal demons", 140));
+		history.flush();
+		history.flushCurrent();
+
+		assertTrue(store.writes.contains(A + " ledger"));
+		assertTrue(store.writes.contains(A + " assignments"));
+		assertTrue(store.writes.contains(A + " " + TASK));
+		assertEquals(0, store.writesUnderLock);
 	}
 
 	@Test

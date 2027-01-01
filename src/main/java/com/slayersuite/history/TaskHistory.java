@@ -1148,16 +1148,36 @@ public class TaskHistory
 		ledger = null;
 	}
 
-	/** Stores the ledger under the profile it was read for, never under the one in use now. */
-	private synchronized void saveLedger()
+	/**
+	 * Stores the ledger under the profile it was read for, never under the one in use now. It is turned
+	 * into text under the lock and written after it: the write tells every plugin of the change, and one
+	 * that waits there for the Swing thread would stop the client if the side panel were waiting for this
+	 * lock. Never call it with the lock held. Two saves from two threads can land in either order; only
+	 * the client thread changes the ledger, and its next save puts the newest state back.
+	 */
+	private void saveLedger()
 	{
-		if (ledger == null)
+		String profile;
+		String json;
+		synchronized (this)
 		{
-			return;
+			if (ledger == null)
+			{
+				return;
+			}
+			profile = ledger.profile;
+			try
+			{
+				json = gson.toJson(ledger);
+			}
+			catch (RuntimeException e)
+			{
+				return;
+			}
 		}
 		try
 		{
-			store.set(ledger.profile, LEDGER_KEY, gson.toJson(ledger));
+			store.set(profile, LEDGER_KEY, json);
 		}
 		catch (RuntimeException ignored)
 		{
@@ -1172,6 +1192,10 @@ public class TaskHistory
 		synchronized (this)
 		{
 			event = buildLevelUp(skill, level, test);
+		}
+		if (!test)
+		{
+			saveLedger();
 		}
 		eventBus.post(event);
 	}
@@ -1246,24 +1270,27 @@ public class TaskHistory
 				l.levels.subList(0, l.levels.size() - LEVELS_CAP).clear();
 			}
 			l.marks.put(skill.name(), new long[]{l.kills, l.activeMs, l.lootValue, now});
-			saveLedger();
 		}
 		return new LevelReached(skill, level, first, kills, active, value, xpToNext, items, missedValue, missed, test);
 	}
 
 	/** With no Slayer mark yet, counting for "this level" starts now rather than at the next level-up. */
-	private synchronized void seedSlayerMark()
+	private void seedSlayerMark()
 	{
 		if (store.profile() == null)
 		{
 			return;
 		}
-		Ledger l = ledger();
-		if (!l.marks.containsKey(Skill.SLAYER.name()))
+		synchronized (this)
 		{
+			Ledger l = ledger();
+			if (l.marks.containsKey(Skill.SLAYER.name()))
+			{
+				return;
+			}
 			l.marks.put(Skill.SLAYER.name(), new long[]{l.kills, l.activeMs, l.lootValue, System.currentTimeMillis()});
-			saveLedger();
 		}
+		saveLedger();
 	}
 
 	/** The ::ss level command and the panel button: a Slayer level-up card with sample numbers. */
@@ -1725,8 +1752,8 @@ public class TaskHistory
 				default:
 					l.otherPoints += e.getAmount();
 			}
-			saveLedger();
 		}
+		saveLedger();
 		if (e.getKind() != PointsSpent.Kind.OTHER && current != null && e.getTaskName() != null)
 		{
 			if (e.getKind() == PointsSpent.Kind.SKIP)
