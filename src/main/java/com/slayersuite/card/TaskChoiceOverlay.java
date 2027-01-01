@@ -34,6 +34,7 @@ import net.runelite.api.events.GameTick;
 import net.runelite.api.events.WidgetClosed;
 import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.eventbus.Subscribe;
@@ -46,8 +47,9 @@ import net.runelite.client.ui.overlay.components.BackgroundComponent;
 /**
  * Beside each task on Mortimer's choice screen: your kills, xp and gp per hour on it, the time its
  * amount takes at your rate, what its bonus is worth, the items you lack and the best spot, with
- * BEST on the one the numbers favour. Reads the screen's texts; never clicks anything, and draws
- * nothing when the screen does not read as expected.
+ * BEST on the one the numbers favour, or QUICKEST on the one that takes the least time when the
+ * pick setting goes by time. Reads the screen's texts; never clicks anything, and draws nothing
+ * when the screen does not read as expected.
  */
 @Slf4j
 public class TaskChoiceOverlay extends Overlay
@@ -71,9 +73,13 @@ public class TaskChoiceOverlay extends Overlay
 		TaskChoiceOption option;
 		TaskChoiceMath.Take take;
 		String verdict = "";
+		/** The verdict is the top one, BEST or QUICKEST. */
+		boolean pick;
 		String rates;
 		boolean ratesOwn;
 		String amount;
+		/** Why the quick task is the pick; on the pick alone, and only while the third choice is still ahead. */
+		String why;
 		List<String> bonus = new ArrayList<>();
 		String lack;
 		String spot;
@@ -95,6 +101,8 @@ public class TaskChoiceOverlay extends Overlay
 	private volatile List<Card> cards = Collections.emptyList();
 	private volatile Rectangle frame;
 	private int rescanTick;
+	/** The pick setting the cards were last built with, so a change shows on the next tick. */
+	private TaskChoicePick builtWith;
 	private boolean told;
 	/** What the last scan saw, for the ::ss choice report. */
 	private List<Line> lastLines = Collections.emptyList();
@@ -144,7 +152,7 @@ public class TaskChoiceOverlay extends Overlay
 			return;
 		}
 		// the texts arrive a tick or two after the interface loads: scan every tick until they read, then now and then
-		if (cards.isEmpty() || rescanTick++ % 10 == 0)
+		if (cards.isEmpty() || rescanTick++ % 10 == 0 || config.taskChoicePick() != builtWith)
 		{
 			scan();
 		}
@@ -239,11 +247,17 @@ public class TaskChoiceOverlay extends Overlay
 			}
 			built.add(c);
 		}
-		List<TaskChoiceMath.Take> ranked = TaskChoiceMath.rank(takes);
-		for (Card c : built)
+		TaskChoicePick pick = config.taskChoicePick();
+		int toGo = TaskChoiceMath.tasksToThirdChoice(finishedWithMortimer(), built.size());
+		List<String> verdicts = TaskChoiceMath.verdicts(takes, TaskChoiceMath.byTime(pick, toGo));
+		for (int i = 0; i < built.size(); i++)
 		{
-			c.verdict = TaskChoiceMath.verdict(ranked.indexOf(c.take), ranked.size(), c.take.getScore());
+			Card c = built.get(i);
+			c.verdict = verdicts.get(i);
+			c.pick = TaskChoiceMath.isPick(c.verdict);
+			c.why = c.pick ? TaskChoiceMath.unlockLine(pick, toGo) : null;
 		}
+		builtWith = pick;
 		cards = built;
 		if (!told)
 		{
@@ -293,6 +307,28 @@ public class TaskChoiceOverlay extends Overlay
 		{
 			return 0;
 		}
+	}
+
+	/** Tasks finished with Mortimer as the game counts them; 0 when the value cannot be read. */
+	private int gameCount()
+	{
+		try
+		{
+			return client.getVarpValue(VarPlayerID.SLAYER_MORTIMER_TASKS_COMPLETED);
+		}
+		catch (RuntimeException e)
+		{
+			return 0;
+		}
+	}
+
+	/**
+	 * Tasks finished with Mortimer: the game's own count, or the one history last read from chat
+	 * when that is higher. The count only grows, so the higher reading is the newer one.
+	 */
+	private int finishedWithMortimer()
+	{
+		return Math.max(gameCount(), history.mortimerTasks());
 	}
 
 	/** Said once per opening of the screen, at debug. */
@@ -371,7 +407,10 @@ public class TaskChoiceOverlay extends Overlay
 		}
 		log.info("Slayer Suite: task choice screen boxes: {}", sb);
 		log.info("Slayer Suite: task choice superiors unlocked {}, elite tier varbit {}, read: {}", varbit(VarbitID.SLAYER_UNLOCK_SUPERIORMOBS), varbit(ELITE_TIER_VARBIT), summary());
-		return summary();
+		String count = finishedWithMortimer() + " tasks finished with Mortimer (game value " + gameCount() + ", chat count " + history.mortimerTasks()
+			+ "), pick setting: " + config.taskChoicePick();
+		log.info("Slayer Suite: task choice {}", count);
+		return summary() + "; " + count;
 	}
 
 	private String lacking(TaskRecord rec)
@@ -474,7 +513,7 @@ public class TaskChoiceOverlay extends Overlay
 			BackgroundComponent bg = new BackgroundComponent();
 			bg.setRectangle(new Rectangle(xs[i], ys[i], CARD_W, heights[i]));
 			bg.render(g);
-			Color accent = "BEST".equals(c.verdict) ? OK : c.option.bonus().present() ? TaskCardOverlay.bonusColour(c.option.bonus()) : DIM;
+			Color accent = c.pick ? OK : c.option.bonus().present() ? TaskCardOverlay.bonusColour(c.option.bonus()) : DIM;
 			g.setColor(new Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 200));
 			g.fillRect(xs[i] + 1, ys[i] + 1, CARD_W - 2, 2);
 			layout(g, true, xs[i], ys[i], c);
@@ -514,7 +553,7 @@ public class TaskChoiceOverlay extends Overlay
 		text(g, draw, bold, title, x0, cy + fb.getAscent(), Color.WHITE);
 		if (vw > 0)
 		{
-			text(g, draw, bold, verdict, x0 + cw - vw, cy + fb.getAscent(), "BEST".equals(verdict) ? OK : DIM);
+			text(g, draw, bold, verdict, x0 + cw - vw, cy + fb.getAscent(), c.pick ? OK : DIM);
 		}
 		cy += fb.getHeight() + 1;
 
@@ -525,6 +564,13 @@ public class TaskChoiceOverlay extends Overlay
 		// the amount and the time it takes
 		text(g, draw, small, fit(fs, c.amount, cw), x0, cy + fs.getAscent(), c.take.isEstimated() || !c.option.hasAmount() ? DIM : Color.WHITE);
 		cy += fs.getHeight();
+
+		// why the quick one is the pick
+		if (c.why != null)
+		{
+			text(g, draw, small, fit(fs, c.why, cw), x0, cy + fs.getAscent(), OK);
+			cy += fs.getHeight();
+		}
 
 		// the bonus
 		Color bc = TaskCardOverlay.bonusColour(c.option.bonus());

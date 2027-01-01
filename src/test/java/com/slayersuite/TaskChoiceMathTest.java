@@ -4,6 +4,7 @@ import com.slayersuite.card.TaskChoiceMath;
 import com.slayersuite.card.TaskChoiceMath.Rates;
 import com.slayersuite.card.TaskChoiceMath.Take;
 import com.slayersuite.card.TaskChoiceOption;
+import com.slayersuite.card.TaskChoicePick;
 import com.slayersuite.history.SuperiorMath;
 import com.slayersuite.task.TaskModifier;
 import java.awt.Rectangle;
@@ -14,6 +15,7 @@ import org.junit.Test;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class TaskChoiceMathTest
@@ -207,6 +209,12 @@ public class TaskChoiceMathTest
 		assertEquals(Arrays.asList("+3 kills: under 1 min more"), TaskChoiceMath.bonusLines(quick));
 	}
 
+	/** Exactly this many kills at this rate on your own history, with this much xp a kill. */
+	private static Take offer(String name, int kills, double killsPerHour, double xpPerKill)
+	{
+		return TaskChoiceMath.take(option(name, kills, kills, TaskModifier.Kind.NONE, 0), new Rates(true, killsPerHour, xpPerKill, 0, 1), 1, false, false, false);
+	}
+
 	/** Seen on Mortimer's screen: dust devils 120 to 180 with +65 at 406 an hour and 79k xp an hour, 1 task done. */
 	private static Take dustDevils()
 	{
@@ -232,6 +240,197 @@ public class TaskChoiceMathTest
 		assertEquals(28, Math.round(hands.getKills()));
 		assertEquals("2m", TaskChoiceMath.time(hands.getHours()));
 		assertEquals(Arrays.asList("-15 kills: about 1 min less"), TaskChoiceMath.bonusLines(hands));
+	}
+
+	@Test
+	public void bestRatesPicksAsBefore()
+	{
+		List<Take> offered = Arrays.asList(dustDevils(), crawlingHands());
+		for (int finished : new int[]{0, 45, 49, 50, 200})
+		{
+			int toGo = TaskChoiceMath.tasksToThirdChoice(finished, offered.size());
+			assertFalse(TaskChoiceMath.byTime(TaskChoicePick.BEST_RATES, toGo));
+			assertNull(TaskChoiceMath.unlockLine(TaskChoicePick.BEST_RATES, toGo));
+		}
+		// 79k xp an hour against 14k
+		assertEquals(Arrays.asList("BEST", "2ND"), TaskChoiceMath.verdicts(offered, false));
+		assertEquals("Dust Devils", TaskChoiceMath.rank(offered).get(0).getOption().getName());
+	}
+
+	@Test
+	public void quickestUntilFiftyTasksPicksTheQuickTaskAndSaysWhy()
+	{
+		List<Take> offered = Arrays.asList(dustDevils(), crawlingHands());
+		TaskChoicePick pick = TaskChoicePick.QUICKEST_UNTIL_UNLOCK;
+		// 45 finished: 2 minutes beat 32
+		int toGo = TaskChoiceMath.tasksToThirdChoice(45, offered.size());
+		assertEquals(5, toGo);
+		assertTrue(TaskChoiceMath.byTime(pick, toGo));
+		assertEquals(Arrays.asList("2ND", "QUICKEST"), TaskChoiceMath.verdicts(offered, TaskChoiceMath.byTime(pick, toGo)));
+		assertEquals("Crawling Hands", TaskChoiceMath.rankByTime(offered).get(0).getOption().getName());
+		assertEquals("5 more tasks unlock a third choice", TaskChoiceMath.unlockLine(pick, toGo));
+		// 49 finished: one to go
+		toGo = TaskChoiceMath.tasksToThirdChoice(49, offered.size());
+		assertTrue(TaskChoiceMath.byTime(pick, toGo));
+		assertEquals("1 more task unlocks a third choice", TaskChoiceMath.unlockLine(pick, toGo));
+		// none finished yet
+		assertEquals("50 more tasks unlock a third choice", TaskChoiceMath.unlockLine(pick, TaskChoiceMath.tasksToThirdChoice(0, 2)));
+		// 50 finished: no line, and the rates decide again
+		for (int finished : new int[]{50, 51, 200})
+		{
+			toGo = TaskChoiceMath.tasksToThirdChoice(finished, offered.size());
+			assertEquals(0, toGo);
+			assertFalse(TaskChoiceMath.byTime(pick, toGo));
+			assertNull(TaskChoiceMath.unlockLine(pick, toGo));
+			assertEquals(Arrays.asList("BEST", "2ND"), TaskChoiceMath.verdicts(offered, TaskChoiceMath.byTime(pick, toGo)));
+		}
+		// a setting that was never stored reads as the default
+		assertTrue(TaskChoiceMath.byTime(null, 5));
+		assertFalse(TaskChoiceMath.byTime(null, 0));
+	}
+
+	@Test
+	public void threeTasksOnOfferMeanTheThirdChoiceIsThere()
+	{
+		// a count that lags behind the game: the screen itself shows the unlock is done
+		assertEquals(0, TaskChoiceMath.tasksToThirdChoice(45, 3));
+		assertFalse(TaskChoiceMath.byTime(TaskChoicePick.QUICKEST_UNTIL_UNLOCK, TaskChoiceMath.tasksToThirdChoice(45, 3)));
+		assertNull(TaskChoiceMath.unlockLine(TaskChoicePick.QUICKEST_UNTIL_UNLOCK, TaskChoiceMath.tasksToThirdChoice(45, 3)));
+		// a count below nothing is nothing
+		assertEquals(50, TaskChoiceMath.tasksToThirdChoice(-1, 2));
+		assertEquals(TaskChoiceMath.THIRD_CHOICE_AT, TaskChoiceMath.tasksToThirdChoice(0, 1));
+	}
+
+	@Test
+	public void alwaysTheQuickestGoesByTimeWhateverTheCount()
+	{
+		List<Take> offered = Arrays.asList(dustDevils(), crawlingHands());
+		for (int finished : new int[]{0, 45, 49, 50, 200})
+		{
+			int toGo = TaskChoiceMath.tasksToThirdChoice(finished, offered.size());
+			assertTrue(TaskChoiceMath.byTime(TaskChoicePick.ALWAYS_QUICKEST, toGo));
+			// the line about the unlock belongs to the default alone
+			assertNull(TaskChoiceMath.unlockLine(TaskChoicePick.ALWAYS_QUICKEST, toGo));
+		}
+		assertEquals(Arrays.asList("2ND", "QUICKEST"), TaskChoiceMath.verdicts(offered, true));
+		// three on offer: 10 minutes, 30 and two hours, the slowest with the best rates
+		Take ten = offer("Ten", 100, 600, 20);
+		Take thirty = offer("Thirty", 300, 600, 50);
+		Take hours = offer("Hours", 1200, 600, 100);
+		assertEquals(Arrays.asList("3RD", "QUICKEST", "2ND"), TaskChoiceMath.verdicts(Arrays.asList(hours, ten, thirty), true));
+		assertEquals(Arrays.asList("BEST", "3RD", "2ND"), TaskChoiceMath.verdicts(Arrays.asList(hours, ten, thirty), false));
+	}
+
+	@Test
+	public void theSettingReadsAsWritten()
+	{
+		assertEquals("Quickest until 50 tasks", TaskChoicePick.QUICKEST_UNTIL_UNLOCK.toString());
+		assertEquals("Always the quickest", TaskChoicePick.ALWAYS_QUICKEST.toString());
+		assertEquals("Best rates", TaskChoicePick.BEST_RATES.toString());
+		assertTrue(TaskChoicePick.QUICKEST_UNTIL_UNLOCK.toString().contains(Integer.toString(TaskChoiceMath.THIRD_CHOICE_AT)));
+		assertEquals(TaskChoicePick.QUICKEST_UNTIL_UNLOCK, new SlayerSuiteConfig()
+		{
+		}.taskChoicePick());
+	}
+
+	@Test
+	public void tasksAboutAsQuickAreDecidedOnRates()
+	{
+		// 30 minutes against 32: within a tenth, so the better rates decide, and the pick is not called the quickest
+		Take quick = offer("Quick", 300, 600, 20);
+		Take rich = offer("Rich", 320, 600, 50);
+		assertTrue(TaskChoiceMath.equallyQuick(quick.getHours(), rich.getHours()));
+		assertEquals(Arrays.asList(rich, quick), TaskChoiceMath.rankByTime(Arrays.asList(quick, rich)));
+		assertEquals(Arrays.asList("2ND", "BEST"), TaskChoiceMath.verdicts(Arrays.asList(quick, rich), true));
+		// the quicker one with the better rates is both
+		Take quickAndRich = offer("Quick", 300, 600, 50);
+		Take slowAndPoor = offer("Slow", 320, 600, 20);
+		assertEquals(Arrays.asList("2ND", "QUICKEST"), TaskChoiceMath.verdicts(Arrays.asList(slowAndPoor, quickAndRich), true));
+		// 30 minutes against 36 is a fifth more: time decides, whatever the rates
+		Take slower = offer("Slower", 360, 600, 50);
+		assertFalse(TaskChoiceMath.equallyQuick(quick.getHours(), slower.getHours()));
+		assertEquals(Arrays.asList("QUICKEST", "2ND"), TaskChoiceMath.verdicts(Arrays.asList(quick, slower), true));
+		assertEquals(Arrays.asList("2ND", "BEST"), TaskChoiceMath.verdicts(Arrays.asList(quick, slower), false));
+		// 2 minutes against 2.9: almost half as long again, but within a minute
+		Take two = offer("Two", 20, 600, 20);
+		Take nearlyThree = offer("Nearly three", 29, 600, 50);
+		assertTrue(TaskChoiceMath.equallyQuick(two.getHours(), nearlyThree.getHours()));
+		assertEquals(Arrays.asList("2ND", "BEST"), TaskChoiceMath.verdicts(Arrays.asList(two, nearlyThree), true));
+		// 2 minutes against 3.2 is neither
+		assertFalse(TaskChoiceMath.equallyQuick(two.getHours(), offer("Over three", 32, 600, 50).getHours()));
+		// the same time: the rates decide and the pick is still the quickest
+		Take same = offer("Same", 300, 600, 50);
+		assertEquals(Arrays.asList("2ND", "QUICKEST"), TaskChoiceMath.verdicts(Arrays.asList(quick, same), true));
+		// the same time and the same rates: screen order
+		assertEquals(Arrays.asList("QUICKEST", "2ND"), TaskChoiceMath.verdicts(Arrays.asList(quick, offer("Twin", 300, 600, 20)), true));
+	}
+
+	@Test
+	public void equallyQuickIsATenthOrAMinute()
+	{
+		assertTrue(TaskChoiceMath.equallyQuick(30 / 60.0, 32.9 / 60));
+		assertTrue(TaskChoiceMath.equallyQuick(32.9 / 60, 30 / 60.0));
+		assertFalse(TaskChoiceMath.equallyQuick(30 / 60.0, 33.1 / 60));
+		assertTrue(TaskChoiceMath.equallyQuick(5 / 60.0, 5.9 / 60));
+		assertFalse(TaskChoiceMath.equallyQuick(5 / 60.0, 6.1 / 60));
+		assertTrue(TaskChoiceMath.equallyQuick(1, 1));
+	}
+
+	@Test
+	public void onlyTasksAboutAsQuickAsTheQuickestAreWeighedOnRates()
+	{
+		// 30, 32 and 34 minutes with rising rates: 34 is within a tenth of 32 but not of the quickest
+		Take a = offer("A", 300, 600, 20);
+		Take b = offer("B", 320, 600, 50);
+		Take c = offer("C", 340, 600, 100);
+		assertEquals(Arrays.asList(b, a, c), TaskChoiceMath.rankByTime(Arrays.asList(a, b, c)));
+		assertEquals(Arrays.asList("2ND", "BEST", "3RD"), TaskChoiceMath.verdicts(Arrays.asList(a, b, c), true));
+		assertEquals(Arrays.asList("3RD", "2ND", "BEST"), TaskChoiceMath.verdicts(Arrays.asList(a, b, c), false));
+		// the order on screen does not change the order by time
+		assertEquals(Arrays.asList(b, a, c), TaskChoiceMath.rankByTime(Arrays.asList(c, b, a)));
+	}
+
+	@Test
+	public void byTimeATaskWithoutHistoryIsTimedAtTheStandInRate()
+	{
+		// 28 kills with no history take 28 minutes at the stand-in 60 an hour: quicker than 32 minutes of dust devils
+		Take guess = TaskChoiceMath.take(option("Bloodveld", 28, 28, TaskModifier.Kind.NONE, 0), Rates.wiki(120), 50, true, true, false);
+		assertTrue(guess.isEstimated());
+		assertEquals(28 / TaskChoiceMath.FALLBACK_KPH, guess.getHours(), 1e-9);
+		assertEquals(Arrays.asList("2ND", "QUICKEST"), TaskChoiceMath.verdicts(Arrays.asList(dustDevils(), guess), true));
+		// 200 kills at the stand-in rate are over three hours
+		Take longGuess = TaskChoiceMath.take(option("Bloodveld", 200, 200, TaskModifier.Kind.NONE, 0), Rates.wiki(120), 50, true, true, false);
+		assertEquals(Arrays.asList("QUICKEST", "2ND"), TaskChoiceMath.verdicts(Arrays.asList(dustDevils(), longGuess), true));
+	}
+
+	@Test
+	public void byTimeATaskWithNoAmountComesLastWithoutAWord()
+	{
+		Take unread = TaskChoiceMath.take(option("Wyrms", 0, 0, TaskModifier.Kind.POINTS, 40), WYRMS, 62, true, true, false);
+		assertEquals(-1, unread.getHours(), 0.0);
+		List<Take> offered = Arrays.asList(unread, dustDevils(), crawlingHands());
+		assertEquals("Wyrms", TaskChoiceMath.rankByTime(offered).get(2).getOption().getName());
+		assertEquals(Arrays.asList("", "2ND", "QUICKEST"), TaskChoiceMath.verdicts(offered, true));
+		assertEquals(crawlingHands().getHours(), TaskChoiceMath.quickest(offered), 0.0);
+		assertEquals(-1, TaskChoiceMath.quickest(Arrays.asList(unread)), 0.0);
+		// one task is no choice
+		assertEquals(Arrays.asList(""), TaskChoiceMath.verdicts(Arrays.asList(crawlingHands()), true));
+	}
+
+	@Test
+	public void wordsByTime()
+	{
+		assertEquals("QUICKEST", TaskChoiceMath.verdictByTime(0, 2, 0.5, 0.5));
+		assertEquals("BEST", TaskChoiceMath.verdictByTime(0, 2, 0.53, 0.5));
+		assertEquals("2ND", TaskChoiceMath.verdictByTime(1, 2, 0.5, 0.5));
+		assertEquals("3RD", TaskChoiceMath.verdictByTime(2, 3, 2, 0.5));
+		assertEquals("", TaskChoiceMath.verdictByTime(3, 4, 2, 0.5));
+		assertEquals("", TaskChoiceMath.verdictByTime(0, 1, 0.5, 0.5));
+		assertEquals("", TaskChoiceMath.verdictByTime(0, 2, -1, 0.5));
+		assertTrue(TaskChoiceMath.isPick("BEST"));
+		assertTrue(TaskChoiceMath.isPick("QUICKEST"));
+		assertFalse(TaskChoiceMath.isPick("2ND"));
+		assertFalse(TaskChoiceMath.isPick(""));
 	}
 
 	@Test

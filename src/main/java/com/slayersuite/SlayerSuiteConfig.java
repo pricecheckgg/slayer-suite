@@ -125,9 +125,15 @@ public interface SlayerSuiteConfig extends Config
 		return true;
 	}
 
+	@ConfigItem(keyName = "taskChoicePick", name = "Task choice pick", description = "Which task the task choice helper marks as the pick. Quickest until 50 tasks: the task that takes you the least time, marked QUICKEST, until you have finished 50 tasks with Mortimer and he offers a third choice. From then on, the best rates. Always the quickest: the least time, every time. Best rates: BEST on the one the numbers favour. Two tasks within a minute or a tenth of each other in time count as equally quick, and the better rates decide.", section = cardSection, position = 10)
+	default com.slayersuite.card.TaskChoicePick taskChoicePick()
+	{
+		return com.slayersuite.card.TaskChoicePick.QUICKEST_UNTIL_UNLOCK;
+	}
+
 	// ---------------------------------------------------------------- over the monsters
 
-	@ConfigItem(keyName = "hoverInfo", name = "Hover card", description = "Hover a task monster for its Hitpoints, max hit, attack style, weakness, Slayer xp, poison, cannon immunity and finishing item.", section = cardSection, position = 10)
+	@ConfigItem(keyName = "hoverInfo", name = "Hover card", description = "Hover a task monster for its Hitpoints, max hit, attack style, weakness, Slayer xp, poison, cannon immunity and finishing item.", section = cardSection, position = 11)
 	default boolean hoverInfo()
 	{
 		return true;

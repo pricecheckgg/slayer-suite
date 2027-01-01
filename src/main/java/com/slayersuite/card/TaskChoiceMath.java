@@ -9,8 +9,8 @@ import lombok.Value;
 
 /**
  * The plugin's take on each task Mortimer offers: kills to expect, the time they take at your
- * rate, the xp and gp they bring, what the bonus is worth, and an order. Pure, so it is tested
- * without a client.
+ * rate, the xp and gp they bring, what the bonus is worth, and an order, by rates or by time.
+ * Pure, so it is tested without a client.
  */
 public final class TaskChoiceMath
 {
@@ -28,6 +28,11 @@ public final class TaskChoiceMath
 	public static final double CLUE_BOOST_XP = 4_000;
 	/** Kills per hour stood in for a task you have no history on, kept low so measured tasks rank above guesses. */
 	public static final double FALLBACK_KPH = 60;
+	/** Tasks to finish with Mortimer before he offers a third one to choose from, as his screen says. */
+	public static final int THIRD_CHOICE_AT = 50;
+	/** Two tasks count as equally quick when the slower one takes at most a tenth longer, or at most a minute longer. */
+	public static final double CLOSE_SHARE = 0.10;
+	public static final double CLOSE_HOURS = 1 / 60.0;
 
 	private TaskChoiceMath()
 	{
@@ -73,7 +78,7 @@ public final class TaskChoiceMath
 		/** Chance of at least one unique over the task, and the uniques the boost adds on average. */
 		double uniqueChance;
 		double extraUniques;
-		/** xp-equivalent per hour: the order the options are shown in. */
+		/** xp-equivalent per hour: what the options are ordered on when the pick goes by rates. */
 		double score;
 		/** The rate is the stand-in, not yours. */
 		boolean estimated;
@@ -134,6 +139,132 @@ public final class TaskChoiceMath
 			case 2: return "3RD";
 			default: return "";
 		}
+	}
+
+	/** Tasks still to finish with Mortimer before the third choice; 0 once it is there. Three tasks on offer mean it is, whatever the count says. */
+	public static int tasksToThirdChoice(int finished, int offered)
+	{
+		return offered >= 3 ? 0 : Math.max(0, THIRD_CHOICE_AT - Math.max(0, finished));
+	}
+
+	/** True when the setting orders the options by time: always, or while the third choice is still ahead. */
+	public static boolean byTime(TaskChoicePick pick, int tasksToGo)
+	{
+		if (pick == TaskChoicePick.BEST_RATES)
+		{
+			return false;
+		}
+		return pick == TaskChoicePick.ALWAYS_QUICKEST || tasksToGo > 0;
+	}
+
+	/**
+	 * "5 more tasks unlock a third choice": why the quick task is the pick. Null unless the setting
+	 * is the one that stops at the unlock and the unlock is still ahead.
+	 */
+	public static String unlockLine(TaskChoicePick pick, int tasksToGo)
+	{
+		if (pick == TaskChoicePick.BEST_RATES || pick == TaskChoicePick.ALWAYS_QUICKEST || tasksToGo <= 0)
+		{
+			return null;
+		}
+		return tasksToGo == 1 ? "1 more task unlocks a third choice" : tasksToGo + " more tasks unlock a third choice";
+	}
+
+	/** True when two times in hours are close enough to count as equally quick. */
+	public static boolean equallyQuick(double a, double b)
+	{
+		double quick = Math.min(a, b);
+		double slow = Math.max(a, b);
+		return slow - quick <= CLOSE_HOURS || slow <= quick * (1 + CLOSE_SHARE);
+	}
+
+	/**
+	 * Quickest first, by the hours of each take. A task about as quick as the quickest one left is
+	 * weighed against it on rates, as rank does, so a small difference in time never decides on its
+	 * own. Tasks with no time (the amount was not read) come last.
+	 */
+	public static List<Take> rankByTime(List<Take> takes)
+	{
+		List<Take> left = new ArrayList<>();
+		List<Take> untimed = new ArrayList<>();
+		for (Take t : takes)
+		{
+			(t.getHours() > 0 ? left : untimed).add(t);
+		}
+		// at equal rates the quicker one comes first, then screen order
+		left.sort((a, b) -> Double.compare(a.getHours(), b.getHours()));
+		List<Take> out = new ArrayList<>();
+		while (!left.isEmpty())
+		{
+			double quickest = left.get(0).getHours();
+			List<Take> close = new ArrayList<>();
+			for (Take t : left)
+			{
+				if (equallyQuick(t.getHours(), quickest))
+				{
+					close.add(t);
+				}
+			}
+			Take next = rank(close).get(0);
+			out.add(next);
+			left.remove(next);
+		}
+		out.addAll(rank(untimed));
+		return out;
+	}
+
+	/** The least time among the takes that have one, in hours; -1 when none has. */
+	public static double quickest(List<Take> takes)
+	{
+		double least = -1;
+		for (Take t : takes)
+		{
+			if (t.getHours() > 0 && (least < 0 || t.getHours() < least))
+			{
+				least = t.getHours();
+			}
+		}
+		return least;
+	}
+
+	/**
+	 * The word drawn on an option when the order is by time: QUICKEST on the top one, 2ND and 3RD
+	 * after it. The top one reads BEST when a task a little quicker gave way to it on rates, since
+	 * it is then not the quickest. Nothing without a choice, or for a task with no time.
+	 */
+	public static String verdictByTime(int rank, int count, double hours, double quickest)
+	{
+		if (count < 2 || hours <= 0)
+		{
+			return "";
+		}
+		switch (rank)
+		{
+			case 0: return hours <= quickest ? "QUICKEST" : "BEST";
+			case 1: return "2ND";
+			case 2: return "3RD";
+			default: return "";
+		}
+	}
+
+	/** The word for each option, in the order given: by time when byTime, else by rates. */
+	public static List<String> verdicts(List<Take> takes, boolean byTime)
+	{
+		List<Take> ranked = byTime ? rankByTime(takes) : rank(takes);
+		double quickest = quickest(takes);
+		List<String> out = new ArrayList<>();
+		for (Take t : takes)
+		{
+			int at = ranked.indexOf(t);
+			out.add(byTime ? verdictByTime(at, ranked.size(), t.getHours(), quickest) : verdict(at, ranked.size(), t.getScore()));
+		}
+		return out;
+	}
+
+	/** True for the word on the top option, whichever way it was picked. */
+	public static boolean isPick(String verdict)
+	{
+		return "BEST".equals(verdict) || "QUICKEST".equals(verdict);
 	}
 
 	/** "32m", "1h 15m": hours to the nearest minute. "under 1m" below half a minute; "--" when unknown. */
