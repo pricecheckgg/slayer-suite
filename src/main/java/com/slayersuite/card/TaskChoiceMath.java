@@ -163,6 +163,35 @@ public final class TaskChoiceMath
 		return (min / 60) + "h " + (min % 60) + "m";
 	}
 
+	/**
+	 * Where boxes go along one axis, in screen order: each at the place it asks for, never closer
+	 * than gap to the one before it, and all of them inside 0..limit when they fit there together.
+	 */
+	public static int[] place(int[] wanted, int[] sizes, int gap, int limit)
+	{
+		int n = wanted.length;
+		int[] at = new int[n];
+		for (int i = 0; i < n; i++)
+		{
+			at[i] = Math.max(0, wanted[i]);
+			if (i > 0 && at[i] < at[i - 1] + sizes[i - 1] + gap)
+			{
+				at[i] = at[i - 1] + sizes[i - 1] + gap;
+			}
+		}
+		// the last one over the edge: move it in, and the ones before it just enough to keep the gap
+		int end = limit;
+		for (int i = n - 1; i >= 0; i--)
+		{
+			if (at[i] + sizes[i] > end)
+			{
+				at[i] = Math.max(0, end - sizes[i]);
+			}
+			end = at[i] - gap;
+		}
+		return at;
+	}
+
 	/** "52k xp/h" style rate of the take at its hours; "--" without them. */
 	public static String perHour(double total, double hours)
 	{

@@ -22,6 +22,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -60,6 +61,8 @@ public class TaskChoiceOverlay extends Overlay
 	private static final int CARD_W = 236;
 	private static final int PAD = 6;
 	private static final int GAP = 8;
+	/** The least room between two cards. */
+	private static final int CARD_GAP = 4;
 	private static final int MAX_DEPTH = 8;
 
 	/** One option worked through, ready to draw. */
@@ -423,6 +426,7 @@ public class TaskChoiceOverlay extends Overlay
 		int canvasH = client.getCanvasHeight();
 		int[] xs = new int[n];
 		int[] ys = new int[n];
+		int[] wanted = new int[n];
 		if (stacked(cs))
 		{
 			// rows under one another: the cards go down the side of the frame, each level with its row
@@ -435,19 +439,12 @@ public class TaskChoiceOverlay extends Overlay
 			{
 				x = Math.max(0, canvasW - CARD_W);
 			}
-			int prevBottom = Integer.MIN_VALUE;
 			for (int i = 0; i < n; i++)
 			{
-				int y = cs.get(i).option.getBounds().y;
-				if (prevBottom != Integer.MIN_VALUE && y < prevBottom + 4)
-				{
-					y = prevBottom + 4;
-				}
-				y = Math.max(0, Math.min(y, canvasH - heights[i]));
-				xs[i] = x;
-				ys[i] = y;
-				prevBottom = y + heights[i];
+				wanted[i] = cs.get(i).option.getBounds().y;
 			}
+			ys = TaskChoiceMath.place(wanted, heights, CARD_GAP, canvasH);
+			Arrays.fill(xs, x);
 		}
 		else
 		{
@@ -461,20 +458,15 @@ public class TaskChoiceOverlay extends Overlay
 			{
 				y = Math.max(0, canvasH - maxH);
 			}
-			int prevRight = Integer.MIN_VALUE;
+			int[] widths = new int[n];
 			for (int i = 0; i < n; i++)
 			{
 				Rectangle b = cs.get(i).option.getBounds();
-				int x = b.x + (b.width - CARD_W) / 2;
-				if (prevRight != Integer.MIN_VALUE && x < prevRight + 4)
-				{
-					x = prevRight + 4;
-				}
-				x = Math.max(0, Math.min(x, canvasW - CARD_W));
-				xs[i] = x;
-				ys[i] = y;
-				prevRight = x + CARD_W;
+				wanted[i] = b.x + (b.width - CARD_W) / 2;
+				widths[i] = CARD_W;
 			}
+			xs = TaskChoiceMath.place(wanted, widths, CARD_GAP, canvasW);
+			Arrays.fill(ys, y);
 		}
 		for (int i = 0; i < n; i++)
 		{

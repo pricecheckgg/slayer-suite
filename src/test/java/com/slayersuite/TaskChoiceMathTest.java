@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.junit.Test;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -231,5 +232,23 @@ public class TaskChoiceMathTest
 		assertEquals(28, Math.round(hands.getKills()));
 		assertEquals("2m", TaskChoiceMath.time(hands.getHours()));
 		assertEquals(Arrays.asList("-15 kills: about 1 min less"), TaskChoiceMath.bonusLines(hands));
+	}
+
+	@Test
+	public void cardsKeepClearOfEachOtherAndOfTheEdge()
+	{
+		// room for all: each card level with its row, pushed down only by the card above
+		assertArrayEquals(new int[]{60, 164, 268}, TaskChoiceMath.place(new int[]{60, 130, 200}, new int[]{100, 100, 100}, 4, 503));
+		assertArrayEquals(new int[]{60, 200}, TaskChoiceMath.place(new int[]{60, 200}, new int[]{100, 100}, 4, 503));
+		// a taller first card pushes the next one further
+		assertArrayEquals(new int[]{60, 176, 280}, TaskChoiceMath.place(new int[]{60, 130, 200}, new int[]{112, 100, 100}, 4, 503));
+		// the last one over the edge: all three move up and none covers another
+		assertArrayEquals(new int[]{32, 136, 240}, TaskChoiceMath.place(new int[]{60, 130, 200}, new int[]{100, 100, 100}, 4, 340));
+		// three cards 236 wide under columns 160 wide, on the narrowest client
+		assertArrayEquals(new int[]{0, 240, 480}, TaskChoiceMath.place(new int[]{-18, 142, 302}, new int[]{236, 236, 236}, 4, 765));
+		assertArrayEquals(new int[]{49, 289, 529}, TaskChoiceMath.place(new int[]{104, 264, 424}, new int[]{236, 236, 236}, 4, 765));
+		// one card over the edge alone
+		assertArrayEquals(new int[]{403}, TaskChoiceMath.place(new int[]{450}, new int[]{100}, 4, 503));
+		assertArrayEquals(new int[0], TaskChoiceMath.place(new int[0], new int[0], 4, 503));
 	}
 }
