@@ -3,9 +3,7 @@ package com.slayersuite.task;
 import com.slayersuite.data.LocationRecord;
 import com.slayersuite.data.SlayerDataset;
 import com.slayersuite.data.TaskRecord;
-import java.util.ArrayDeque;
 import java.util.Collections;
-import java.util.Deque;
 import java.util.List;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
@@ -69,8 +67,6 @@ public class TaskTracker
 		Pattern.compile("^You have received a new Slayer assignment.*?: (?:the )?(?<name>.+?) \\((?<n>[\\d,]+)\\)\\.?$"),
 		Pattern.compile("^(?:Your|The) (?:new )?(?:Slayer )?(?:task|assignment) (?:is|from .+? is) to kill (?<n>[\\d,]+) (?<name>.+?)\\.?$"),
 	};
-	private static final long RATE_WINDOW_MS = 15 * 60_000L;
-	private static final long BREAK_GAP_MS = 4 * 60_000L;
 
 	private final Client client;
 	private final SlayerPluginService slayerService;
@@ -202,7 +198,8 @@ public class TaskTracker
 	/** Last task name we held, kept after it clears so a late finish message can still be attributed. */
 	private String lastTaskName;
 
-	private final Deque<Long> killTimes = new ArrayDeque<>();
+	/** Kills per hour while slaying: counted from the first contact, leaning on history early on. */
+	private final KillRate rate = new KillRate();
 	/** Kills per hour from stored history, used for the ETA until this session has its own data. */
 	@Getter
 	@Setter
@@ -344,7 +341,7 @@ public class TaskTracker
 		record = null;
 		currentLocation = null;
 		taskSeenAt = 0;
-		killTimes.clear();
+		rate.reset();
 		killsThisSession = 0;
 		lastKillAt = 0;
 		lastTargetContactAt = 0;
@@ -400,7 +397,7 @@ public class TaskTracker
 		}
 		if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING)
 		{
-			killTimes.clear();
+			rate.pause();
 			// the client zeroes every varp here: that is not a task reaching zero
 			pendingFinishAt = 0;
 			pendingFinishName = null;
@@ -603,11 +600,7 @@ public class TaskTracker
 				int delta = chatRemaining - count;
 				chatRemaining = count; // the game's own counter is counting for us
 				long now = System.currentTimeMillis();
-				if (lastKillAt > 0 && now - lastKillAt > BREAK_GAP_MS)
-				{
-					killTimes.clear();
-				}
-				killTimes.addLast(now);
+				rate.kills(now, delta);
 				lastKillAt = now;
 				lastTargetContactAt = now;
 				killsThisSession += delta;
@@ -641,7 +634,7 @@ public class TaskTracker
 				ini = rem;
 			}
 			// otherwise first sight this session (login mid-task): ini holds the largest size we know
-			killTimes.clear();
+			rate.reset();
 			killsThisSession = 0;
 			taskSeenAt = System.currentTimeMillis();
 			currentLocation = null;
@@ -706,11 +699,7 @@ public class TaskTracker
 			{
 				int delta = remaining - rem;
 				long now = System.currentTimeMillis();
-				if (lastKillAt > 0 && now - lastKillAt > BREAK_GAP_MS)
-				{
-					killTimes.clear();
-				}
-				killTimes.addLast(now);
+				rate.kills(now, delta);
 				lastKillAt = now;
 				lastTargetContactAt = now;
 				killsThisSession += delta;
@@ -724,7 +713,7 @@ public class TaskTracker
 					// the count went up on the same task: a new assignment of the same monster
 					saveInitial(name, rem);
 					ini = rem;
-					killTimes.clear();
+					rate.reset();
 					killsThisSession = 0;
 					taskSeenAt = System.currentTimeMillis();
 					eventBus.post(new AssignmentStarted(name, rem));
@@ -738,7 +727,6 @@ public class TaskTracker
 			taskLocation = loc;
 		}
 
-		trimKills(System.currentTimeMillis());
 
 		if (++regionCheckTick % 5 == 0)
 		{
@@ -766,6 +754,7 @@ public class TaskTracker
 		if (mine instanceof NPC && targets.contains(mine))
 		{
 			lastTargetContactAt = System.currentTimeMillis();
+			rate.contact(lastTargetContactAt);
 			return;
 		}
 		for (NPC npc : targets)
@@ -773,6 +762,7 @@ public class TaskTracker
 			if (npc != null && npc.getInteracting() == me)
 			{
 				lastTargetContactAt = System.currentTimeMillis();
+				rate.contact(lastTargetContactAt);
 				return;
 			}
 		}
@@ -984,11 +974,7 @@ public class TaskTracker
 		chatRemaining = Math.max(0, chatRemaining - kills);
 		remaining = chatRemaining;
 		long now = System.currentTimeMillis();
-		if (lastKillAt > 0 && now - lastKillAt > BREAK_GAP_MS)
-		{
-			killTimes.clear();
-		}
-		killTimes.addLast(now);
+		rate.kills(now, kills);
 		lastKillAt = now;
 		lastTargetContactAt = now;
 		killsThisSession += kills;
@@ -1396,28 +1382,10 @@ public class TaskTracker
 		}
 	}
 
-	private void trimKills(long now)
-	{
-		while (!killTimes.isEmpty() && now - killTimes.peekFirst() > RATE_WINDOW_MS)
-		{
-			killTimes.pollFirst();
-		}
-	}
-
-	/** Kills per hour over the recent window; 0 when there is not enough data. */
+	/** Your own kills per hour in this stretch of slaying; 0 until it has a fair sample. */
 	public double killsPerHour()
 	{
-		if (killTimes.size() < 2)
-		{
-			return 0;
-		}
-		long first = killTimes.peekFirst();
-		long last = killTimes.peekLast();
-		long span = Math.max(last - first, 1);
-		// Count the gap since the last kill too, so the rate decays when you stop killing.
-		long sinceLast = System.currentTimeMillis() - last;
-		long total = span + Math.min(sinceLast, BREAK_GAP_MS);
-		return (killTimes.size() - 1) * 3_600_000.0 / total;
+		return rate.live(System.currentTimeMillis());
 	}
 
 	/** Milliseconds until the task is done at the current rate; -1 when unknown. */
@@ -1431,16 +1399,16 @@ public class TaskTracker
 		return (long) (remaining / kph * 3_600_000.0);
 	}
 
-	/** This session's rate, or the historical one while this session has too few kills. */
+	/** The rate to show and plan with: yours, leaning on your history for the task early in a stretch. */
 	public double effectiveKph()
 	{
-		double kph = killsPerHour();
-		return kph > 0 ? kph : priorKph;
+		return rate.shown(System.currentTimeMillis(), priorKph);
 	}
 
+	/** True while the rate shown rests on earlier slaying, not yet on this stretch. */
 	public boolean isEtaFromHistory()
 	{
-		return killsPerHour() <= 0 && priorKph > 0;
+		return killsPerHour() <= 0 && effectiveKph() > 0;
 	}
 
 	public long timeOnTaskMillis()
