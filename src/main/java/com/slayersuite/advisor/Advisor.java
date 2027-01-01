@@ -94,6 +94,8 @@ public class Advisor
 	 * it so; the plugin's own pins say so with autoPinned right after, and a pin your feet took is not set that way.
 	 */
 	private boolean pinSetByCall;
+	/** The task spot you stood in when the pin was set elsewhere; see {@link #claimsPin}. */
+	private LocationRecord stoodIn;
 	/** Whether you own a cannon, looked up once a tick and when a route is set: the floor overlay asks every frame. */
 	private boolean cannonOwned;
 	/** The cannon tile of the spot it was last worked out for; a spot's spawns do not move. */
@@ -516,6 +518,16 @@ public class Advisor
 		return pinned != null && pickedByHand(pinSetByCall, autoPinned, loop.owns(pinned));
 	}
 
+	/**
+	 * Whether the task spot you stand in takes the pin. It does when the pin is elsewhere or there is none, with one
+	 * exception: a spot you picked with Go while standing in this one keeps the pin, because you are leaving this
+	 * spot then, not arriving at it.
+	 */
+	static boolean claimsPin(LocationRecord here, LocationRecord pinned, boolean pickedByHand, LocationRecord stoodIn)
+	{
+		return here != null && !sameLocation(here, pinned) && !(pickedByHand && sameLocation(here, stoodIn));
+	}
+
 	/** True while the loop guide is routing you between tasks. */
 	public boolean loopActive()
 	{
@@ -530,6 +542,9 @@ public class Advisor
 
 	public void setDestination(LocationRecord loc)
 	{
+		// the spot you stand in while another is pinned is being left; it must not take the pin straight back
+		LocationRecord here = tracker.getCurrentLocation();
+		stoodIn = loc != null && here != null && !sameLocation(here, loc) && nearSpawn(here) ? here : null;
 		autoPinned = false;
 		pinSetByCall = true;
 		destination = loc;
@@ -543,6 +558,7 @@ public class Advisor
 	{
 		destination = null;
 		pinSetByCall = false;
+		stoodIn = null;
 		arrived = false;
 		updatePin();
 		updateRoute();
@@ -1409,13 +1425,19 @@ public class Advisor
 			refresh();
 		}
 		LocationRecord here = tracker.getCurrentLocation();
-		if (here != null && nearSpawn(here) && (destination == null || !sameLocation(here, destination)))
+		if (stoodIn != null && (!sameLocation(here, stoodIn) || tilesToNearestSpawn(stoodIn) < 0 || tilesToNearestSpawn(stoodIn) > ARRIVE_TILES * 3))
+		{
+			// well away from the spot you were in when you pinned another: coming back to it is arriving again
+			stoodIn = null;
+		}
+		if (here != null && nearSpawn(here) && claimsPin(here, destination, pickedByHand(), stoodIn))
 		{
 			// you reached one of the task's spots, pinned or not: that is the destination now
 			destination = here;
 			arrived = true;
 			autoPinned = false;
 			pinSetByCall = false;
+			stoodIn = null;
 			updatePin();
 			updateRoute();
 			notifyListener();
@@ -1431,6 +1453,7 @@ public class Advisor
 				arrived = nearSpawn(atHand);
 				autoPinned = false;
 				pinSetByCall = false;
+				stoodIn = null;
 				updatePin();
 				updateRoute();
 				notifyListener();
