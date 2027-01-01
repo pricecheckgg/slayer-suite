@@ -103,6 +103,8 @@ public class TaskTracker
 	private static final int VARBIT_SCAN_MAX = 20000;
 	private int discoveredCountVarp = -1;
 	private int discoveredCountVarbit = -1;
+	/** A task was just named in chat: the next tick decides whether the value holding its count has to be looked for. */
+	private boolean countSearchDue;
 	/** True when the standard kill-count value matched the game's own count at assignment: use it directly. */
 	private boolean countFromStandardVarp;
 
@@ -454,6 +456,19 @@ public class TaskTracker
 		{
 			fromChat = false;
 		}
+		if (countSearchDue)
+		{
+			// Decided here and not when the chat line came: by now the tick's values are in and the game's
+			// tables have had their turn. Candidates of an earlier assignment never carry over.
+			countSearchDue = false;
+			countCandidates.clear();
+			varbitCandidates.clear();
+			if (client.getGameState() == GameState.LOGGED_IN && countSearchNeeded(fromChat, countFromStandardVarp,
+				discoveredCountVarp, discoveredCountVarbit, client.getVarpValue(VarPlayerID.SLAYER_COUNT), chatRemaining))
+			{
+				noteCountCandidates(chatRemaining);
+			}
+		}
 
 		// kill count varp: the task is done the moment it reaches zero, whatever the core plugin does next
 		if (client.getGameState() == GameState.LOGGED_IN)
@@ -733,7 +748,6 @@ public class TaskTracker
 		boolean agrees = core != null && !core.isEmpty() && sameTask(core, name) && Math.abs(coreRem - count) <= 1;
 		log.debug("Slayer Suite: game says task {} x{}{} ; core plugin says {} x{}", name, count, loc == null ? "" : " in " + loc, core, coreRem);
 		dumpRecentVars("assignment " + name + " x" + count);
-		noteCountCandidates(count);
 		if (agrees)
 		{
 			chatName = null;
@@ -763,6 +777,7 @@ public class TaskTracker
 				chatInitial = count;
 			}
 			chatSince = System.currentTimeMillis();
+			countSearchDue = true;
 		}
 		countFromStandardVarp = client.getGameState() == GameState.LOGGED_IN && client.getVarpValue(VarPlayerID.SLAYER_COUNT) == count;
 		if (countFromStandardVarp)
@@ -880,6 +895,17 @@ public class TaskTracker
 		}
 	}
 
+	/**
+	 * Looking through every value for the one that holds the kill count is slow. It is only worth it when
+	 * the task is known from chat alone and nothing counts its kills: the game's tables did not name it,
+	 * the standard count value does not hold the number the chat gave, and no counter was found before.
+	 */
+	static boolean countSearchNeeded(boolean fromChat, boolean standardCounts, int knownVarp, int knownVarbit, int standardCount, int chatCount)
+	{
+		return fromChat && !standardCounts && knownVarp < 0 && knownVarbit < 0 && standardCount != chatCount;
+	}
+
+	/** Notes every value that equals the task's count now; the one that then steps down with your kills is the counter. */
 	private void noteCountCandidates(int count)
 	{
 		countCandidates.clear();
@@ -898,13 +924,14 @@ public class TaskTracker
 		{
 			log.debug("Slayer Suite: varps currently equal to the task count {}: {}", count, countCandidates.keySet());
 		}
-		// Varbits are packed inside varps; scan them once per assignment message.
+		// Varbits are packed inside varps; scan them once per assignment.
 		varbitCandidates.clear();
 		for (int id = 0; id < VARBIT_SCAN_MAX; id++)
 		{
 			try
 			{
-				if (client.getVarbitValue(id) == count)
+				// asking for the value of an id that does not exist throws: the gaps in the range are skipped first
+				if (client.getVarbit(id) != null && client.getVarbitValue(id) == count)
 				{
 					varbitCandidates.put(id, count);
 				}
