@@ -89,6 +89,8 @@ public class ReadinessChecker
 	private int foodCount;
 	@Getter
 	private long bankSeenAt;
+	/** The RuneScape profile the bank was seen on; another profile's bank is not this one. */
+	private String bankSeenFor;
 	@Getter
 	private boolean bankOpen;
 	@Getter
@@ -467,17 +469,37 @@ public class ReadinessChecker
 
 	private void rescanBank(ItemContainer bank)
 	{
-		bankNames.clear();
-		scanInto(bank, bankNames, false);
-		bankIndex = null;
-		bankSeenAt = System.currentTimeMillis();
+		Set<String> names = new HashSet<>();
+		scanInto(bank, names, false);
+		bankSeen(names, System.currentTimeMillis(), configManager.getRSProfileKey());
 		rememberBank();
+	}
+
+	/** The bank as just read: its item names, when, and the RuneScape profile it belongs to. */
+	void bankSeen(Set<String> names, long at, String profile)
+	{
+		bankNames.clear();
+		bankNames.addAll(names);
+		bankIndex = null;
+		bankSeenAt = at;
+		bankSeenFor = profile;
 	}
 
 	@Subscribe
 	public void onRuneScapeProfileChanged(RuneScapeProfileChanged e)
 	{
 		rememberedLoaded = false;
+		String now = e.getNewProfile();
+		if (now != null && !now.equals(bankSeenFor))
+		{
+			// another account: its bank has not been seen, and the last one's bank says nothing about it.
+			// Logging out leaves no profile and keeps the bank, so the same account finds it again.
+			bankNames.clear();
+			bankIndex = null;
+			bankSeenAt = 0;
+			bankSeenFor = null;
+			dirty = true;
+		}
 	}
 
 	private void scanInto(ItemContainer container, Set<String> names, boolean countFood)
