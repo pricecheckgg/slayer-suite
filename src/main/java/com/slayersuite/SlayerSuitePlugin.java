@@ -148,6 +148,8 @@ public class SlayerSuitePlugin extends Plugin
 	private Client client;
 	@Inject
 	private SoundPlayer sounds;
+	@Inject
+	private com.slayersuite.history.FloorLootMenu floorLootMenu;
 
 	/** ::ss done | superior | alert | supplies | sound : fires the matching display for testing, records nothing. */
 	@Subscribe
@@ -285,6 +287,7 @@ public class SlayerSuitePlugin extends Plugin
 		overlayManager.add(hoverOverlay);
 		overlayManager.add(completeOverlay);
 		eventBus.register(completeOverlay);
+		eventBus.register(floorLootMenu);
 		overlayManager.add(choiceOverlay);
 		overlayManager.add(overlapOverlay);
 		eventBus.register(choiceOverlay);
@@ -334,6 +337,7 @@ public class SlayerSuitePlugin extends Plugin
 		overlayManager.remove(hoverOverlay);
 		overlayManager.remove(completeOverlay);
 		eventBus.unregister(completeOverlay);
+		eventBus.unregister(floorLootMenu);
 		overlayManager.remove(choiceOverlay);
 		overlayManager.remove(overlapOverlay);
 		eventBus.unregister(choiceOverlay);

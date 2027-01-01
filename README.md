@@ -46,7 +46,7 @@ Slayer Suite reads the client, draws, and tells you things. It never attacks, pr
 - **Hover card.** Hover a task monster: Hitpoints, max hit, attack style, weakness, Slayer xp, the finishing item, poison and cannon warnings. Out of the way of the game's own hover text.
 - **One alert at a time.** Low Hitpoints, Hitpoints falling fast (your own damage over the last fifteen seconds, carried on), venom, poison without a cure, low prayer, a boost wearing off, attacking the wrong thing, missing items, cannon empty or broken, a goading potion about to wear off and worn off, the aggression timer, standing idle, supplies running out early, nearly done, superior, task done. Banner, RuneLite notification by severity, chat line, sound, a pause hotkey.
 - **A superior you cannot miss.** Its outline and tile glow violet with SUPERIOR over its head until you attack it. An arrow at the edge of the view points at it when it is off screen. A dot pulses on the minimap. The alert and sound repeat every eight seconds until you engage it. A violet card when it spawns, a gold SUPERIOR DOWN card when it dies.
-- **Money on the floor.** Your drops worth more than a threshold are outlined where they fell with the item, its value and the time until it vanishes. The card totals what lies there; an alert fires with thirty seconds left.
+- **Money on the floor.** Your drops worth more than a threshold are outlined where they fell with the item, its value and the time until it vanishes. Drops a value filter hides are marked whatever they are worth: ancient shards, dark totem pieces, brimstone and Larran's keys, clue scrolls, and anything else you add to the list. An option, off unless you turn it on, puts Take for a marked drop at the top of the menu, so a left click picks it up even when a monster stands on it. The card totals what lies there; an alert fires with thirty seconds left.
 - **Attack guard.** Attack on monsters that do not count for your task is pushed off left-click or hidden.
 - **Slaying mode.** Everything is on while you have a task and are in its area, fought a task monster in the last five minutes, or carry a slayer helmet, and quiet otherwise. You never switch the plugin off to do something else.
 
@@ -78,7 +78,7 @@ Slayer Suite reads the client, draws, and tells you things. It never attacks, pr
 | Task complete | The completion card and how long it stays, count-up and sparkles, countdown on the last kills, superior cards, superior highlight, level up card. |
 | Sounds | Task complete, superior, critical, level up, volume. Your own `.wav` files in `.runelite/plugin-data/slayer-suite/sounds/` replace the bundled ones. |
 | Attack guard | Guard Attack, deprioritise or hide, also without a task. |
-| History and loot | Record history, chat line on a new task, skip threshold, floor marks and the value they start at. |
+| History and loot | Record history, chat line on a new task, skip threshold, floor marks and the value they start at, the drops that are always marked, Take marked drops first. |
 | Spots | Side panel, chat line with the best spot, pin the best spot, prefer cannon spots, avoid the Wilderness, hide locked spots. |
 | Route | Minimap arrow, floor path, chevrons ahead, walk up to, after a task, route on the minimap and the world map, chevron colour (presets or your own), fairy ring dials. |
 
@@ -160,7 +160,7 @@ Three hand-maintained files hold what the wiki does not state in a machine-reada
 | `guard` | `AttackGuard`, the menu-entry filter. |
 | `advisor` | `LocationScorer` ranks spots through `AccountState`; `Advisor` keeps the pin, the next step and the travel options; `LoopGuide` carries the route on to the bank and the master between tasks; `GpsOverlay`, `PathOverlay` and `FairyDialOverlay` draw the arrow, the floor path and the dial helper; `HouseScanner` remembers your furniture; `SlayerSuitePanel` is the side panel. |
 | `route` | `WorldMap` decodes the walkable-tile map, `TransportTable` the doors, stairs, caves and shortcuts, `Router` searches, `Planner` weighs teleports and rides, `RouteService` keeps the route as you move, and `ReplanPolicy` decides when a new search is worth it: at once for a new pin or a teleport, rarely while you are not slaying, never twice for a spot with no way. |
-| `history` | `TaskHistory` keeps per-task stats, the assignment totals, the loot ledger, the per-day totals and level records; `PickupMatcher` turns inventory gains into confirmed drops; `FloorLootOverlay` marks your drops on the floor. |
+| `history` | `TaskHistory` keeps per-task stats, the assignment totals, the loot ledger, the per-day totals and level records; `PickupMatcher` turns inventory gains into confirmed drops; `FloorLootOverlay` marks your drops on the floor, `MarkedDrops` is the always-mark list, and `FloorLootMenu` is the optional Take-first rule. |
 | `trip` | `TripTracker` measures consumption per kill and projects kills until dry. |
 | `sounds` | `SoundPlayer`, bundled sounds with per-file overrides. |
 | `ui` | `Palette`, the one set of colours every in-game surface uses. |

@@ -453,6 +453,18 @@ public interface SlayerSuiteConfig extends Config
 		return 5000;
 	}
 
+	@ConfigItem(keyName = "floorLootAlways", name = "Always mark these drops", description = "Drops of yours that are marked whatever they are worth, one name per comma; a star stands for the rest of a name. For what a value filter hides: shards, totem pieces, keys and clue scrolls.", section = historySection, position = 5)
+	default String floorLootAlways()
+	{
+		return com.slayersuite.history.MarkedDrops.DEFAULT;
+	}
+
+	@ConfigItem(keyName = "floorLootTakeFirst", name = "Take marked drops first", description = "Off unless you turn it on. While a marked drop of yours lies under the cursor, Take goes to the top of the menu, so a left click picks it up even when a monster stands on the tile.", warning = "This changes what a left click does while a marked drop of yours lies under the cursor. Nothing is added to the menu; the options only change places.", section = historySection, position = 6)
+	default boolean floorLootTakeFirst()
+	{
+		return false;
+	}
+
 	@Range(min = 10, max = 100)
 	@Units(Units.PERCENT)
 	@ConfigItem(keyName = "skipBelowPercent", name = "Suggest skipping below", description = "Suggest a skip when the task's xp per hour in your history is below this share of your median task.", section = historySection, position = 2)

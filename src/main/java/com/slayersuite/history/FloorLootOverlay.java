@@ -38,14 +38,20 @@ public class FloorLootOverlay extends Overlay
 	private static final Color GREEN = Palette.OK;
 	private static final Color PLAIN = new Color(235, 235, 235);
 	private static final Color URGENT = Palette.BAD;
+	/** A drop marked by name, not by what it is worth. */
+	private static final Color KEPT = Palette.INFO;
 	/** Tiles around the recorded death tile to look on; big monsters drop a tile or two away. */
-	private static final int SEARCH = 2;
+	static final int SEARCH = 2;
 
 	private final Client client;
 	private final TaskHistory history;
 	private final SlayerSuiteConfig config;
 	private final ItemManager itemManager;
 	private final Map<Integer, String> names = new HashMap<>();
+	/** The always-mark setting as last read, its names, and the answer for each item seen. */
+	private String alwaysSetting;
+	private List<String> alwaysNames = java.util.Collections.emptyList();
+	private final Map<Integer, Boolean> alwaysById = new HashMap<>();
 
 	@Inject
 	public FloorLootOverlay(Client client, TaskHistory history, SlayerSuiteConfig config, ItemManager itemManager)
@@ -67,6 +73,8 @@ public class FloorLootOverlay extends Overlay
 		int items;
 		int bestId = -1;
 		long bestValue = -1;
+		/** A drop here that is marked by name; it names the pile, since it is what the mark is for. */
+		int keptId = -1;
 		long soonest = Long.MAX_VALUE;
 
 		Pile(WorldPoint tile)
@@ -74,10 +82,14 @@ public class FloorLootOverlay extends Overlay
 			this.tile = tile;
 		}
 
-		void add(int id, long v, long vanishAt)
+		void add(int id, long v, long vanishAt, boolean kept)
 		{
 			value += v;
 			items++;
+			if (kept && keptId < 0)
+			{
+				keptId = id;
+			}
 			if (v > bestValue)
 			{
 				bestValue = v;
@@ -115,7 +127,8 @@ public class FloorLootOverlay extends Overlay
 		Map<Long, Pile> piles = new LinkedHashMap<>();
 		for (long[] d : drops)
 		{
-			if (d[5] < min)
+			boolean kept = always((int) d[3]);
+			if (d[5] < min && !kept)
 			{
 				continue;
 			}
@@ -125,7 +138,7 @@ public class FloorLootOverlay extends Overlay
 				continue;
 			}
 			long key = (((long) at.getX() << 16) | at.getY()) << 2 | at.getPlane();
-			piles.computeIfAbsent(key, k -> new Pile(at)).add((int) d[3], d[5], d[6]);
+			piles.computeIfAbsent(key, k -> new Pile(at)).add((int) d[3], d[5], d[6], kept);
 		}
 		for (Pile p : piles.values())
 		{
@@ -190,7 +203,7 @@ public class FloorLootOverlay extends Overlay
 		}
 		long left = p.soonest == Long.MAX_VALUE ? -1 : p.soonest - now;
 		boolean urgent = left >= 0 && left <= FloorLootMath.URGENT_MS;
-		Color c = urgent ? URGENT : colourFor(p.value);
+		Color c = urgent ? URGENT : p.keptId >= 0 && p.value < 100_000L ? KEPT : colourFor(p.value);
 		if (urgent && (now / 350) % 2 == 0)
 		{
 			c = new Color(c.getRed(), c.getGreen(), c.getBlue(), 120);
@@ -200,7 +213,7 @@ public class FloorLootOverlay extends Overlay
 		{
 			OverlayUtil.renderPolygon(g, poly, c);
 		}
-		String label = name(p.bestId) + (p.items > 1 ? " +" + (p.items - 1) : "") + "  " + TripMath.formatK(p.value);
+		String label = name(p.keptId >= 0 ? p.keptId : p.bestId) + (p.items > 1 ? " +" + (p.items - 1) : "") + (p.value > 0 ? "  " + TripMath.formatK(p.value) : "");
 		Point tp = Perspective.getCanvasTextLocation(client, g, lp, label, 0);
 		if (tp != null)
 		{
@@ -213,6 +226,33 @@ public class FloorLootOverlay extends Overlay
 				OverlayUtil.renderTextLocation(g, new Point(tp.getX() + (lw - w) / 2, tp.getY() + g.getFontMetrics().getHeight()), time, urgent ? URGENT : PLAIN);
 			}
 		}
+	}
+
+	/** Whether a drop is marked: worth at least the setting, or on the always-mark list. Client thread. */
+	boolean marks(int id, long value)
+	{
+		return value >= config.floorLootMin() || always(id);
+	}
+
+	/** Whether an item is on the always-mark list. Client thread: the name comes from the game's item table. */
+	private boolean always(int id)
+	{
+		String setting = config.floorLootAlways();
+		if (setting == null)
+		{
+			setting = "";
+		}
+		if (!setting.equals(alwaysSetting))
+		{
+			alwaysSetting = setting;
+			alwaysNames = MarkedDrops.names(setting);
+			alwaysById.clear();
+		}
+		if (alwaysNames.isEmpty() || id < 0)
+		{
+			return false;
+		}
+		return alwaysById.computeIfAbsent(id, k -> MarkedDrops.listed(alwaysNames, name(k)));
 	}
 
 	private String name(int id)
