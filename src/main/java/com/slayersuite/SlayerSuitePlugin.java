@@ -359,10 +359,23 @@ public class SlayerSuitePlugin extends Plugin
 		eventBus.unregister(readiness);
 		eventBus.unregister(tracker);
 		alerts.reset();
+		// what was measured since the last save is written before it is dropped
+		history.flush();
 		history.reset();
 		trip.reset();
 		advisor.reset();
 		tracker.reset();
 		readiness.reset();
+	}
+
+	/**
+	 * The client is closing, and shutDown is not called then. The history saves once a minute, so up to a
+	 * minute of kills, xp and loot would go. RuneLite writes the config to disk after the plugins have
+	 * heard this, so putting the values into the config here is enough; nothing waits.
+	 */
+	@Subscribe
+	public void onClientShutdown(net.runelite.client.events.ClientShutdown e)
+	{
+		history.flush();
 	}
 }
