@@ -31,6 +31,8 @@ public class SlayerDataset
 	private final Map<String, TaskRecord> byKey = new HashMap<>();
 	private final Map<String, TaskRecord> byName = new HashMap<>();
 	private final Map<String, TaskRecord> byMonster = new HashMap<>();
+	/** Every task a monster counts for. A few count for two: a skeletal goblin is a skeleton and a goblin. */
+	private final Map<String, java.util.List<TaskRecord>> tasksByMonster = new HashMap<>();
 
 	@Getter
 	private List<TaskRecord> tasks = Collections.emptyList();
@@ -98,6 +100,7 @@ public class SlayerDataset
 		byKey.clear();
 		byName.clear();
 		byMonster.clear();
+		tasksByMonster.clear();
 		for (TaskRecord t : tasks)
 		{
 			if (t.getKey() != null)
@@ -121,12 +124,48 @@ public class SlayerDataset
 			{
 				byMonster.putIfAbsent(ItemNames.key(m.getName()), t);
 				byMonster.putIfAbsent(ItemNames.key(m.getLabel()), t);
+				countFor(m.getName(), t);
+				countFor(m.getLabel(), t);
 			}
 			for (String n : t.getCoreTargetNames())
 			{
 				byMonster.putIfAbsent(ItemNames.key(n), t);
+				countFor(n, t);
 			}
 		}
+	}
+
+	private void countFor(String monsterName, TaskRecord t)
+	{
+		String k = ItemNames.key(monsterName);
+		if (k.isEmpty())
+		{
+			return;
+		}
+		java.util.List<TaskRecord> list = tasksByMonster.computeIfAbsent(k, x -> new java.util.ArrayList<>(1));
+		if (!list.contains(t))
+		{
+			list.add(t);
+		}
+	}
+
+	/** Whether a monster counts for this task. One that is filed under two tasks counts for both. */
+	public boolean countsFor(String npcName, TaskRecord task)
+	{
+		String k = ItemNames.key(npcName);
+		if (k.isEmpty() || task == null)
+		{
+			return false;
+		}
+		for (String cand : variants(k))
+		{
+			java.util.List<TaskRecord> list = tasksByMonster.get(cand);
+			if (list != null && list.contains(task))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private void putName(String name, TaskRecord t)

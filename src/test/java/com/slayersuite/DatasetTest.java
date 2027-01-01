@@ -477,4 +477,37 @@ public class DatasetTest
 		assertFalse("needs all four parts", items.satisfied("cannon_parts", held));
 		assertEquals("Black mask", items.heldName(Arrays.asList("slayer_helm", "black_mask"), held));
 	}
+
+	@Test
+	public void aMonsterFiledUnderTwoTasksCountsForBoth()
+	{
+		SlayerDataset d = load();
+		java.util.Map<String, java.util.List<TaskRecord>> seen = new java.util.HashMap<>();
+		for (TaskRecord t : d.getTasks())
+		{
+			for (MonsterRecord m : t.getMonsters())
+			{
+				if (m.getName() != null)
+				{
+					seen.computeIfAbsent(m.getName(), k -> new java.util.ArrayList<>()).add(t);
+				}
+			}
+		}
+		int shared = 0;
+		for (java.util.Map.Entry<String, java.util.List<TaskRecord>> e : seen.entrySet())
+		{
+			for (TaskRecord t : e.getValue())
+			{
+				assertTrue(e.getKey() + " should count for " + t.getName(), d.countsFor(e.getKey(), t));
+			}
+			if (new java.util.HashSet<>(e.getValue()).size() > 1)
+			{
+				shared++;
+			}
+		}
+		assertTrue("the dataset has monsters filed under two tasks; this test needs one", shared > 0);
+		assertFalse(d.countsFor("Man", d.find("Abyssal demons")));
+		assertFalse(d.countsFor("", d.find("Abyssal demons")));
+		assertFalse(d.countsFor("Abyssal demon", null));
+	}
 }

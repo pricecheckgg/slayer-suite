@@ -88,8 +88,8 @@ public class AttackGuard
 					return true;
 				}
 			}
-			TaskRecord byMonster = dataset.forMonsterName(name);
-			return byMonster == rec;
+			// a monster filed under two tasks counts for both, not only for the first of them
+			return dataset.countsFor(name, rec);
 		}
 		return false;
 	}
