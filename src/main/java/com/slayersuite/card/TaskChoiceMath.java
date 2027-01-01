@@ -191,6 +191,14 @@ public final class TaskChoiceMath
 		{
 			(t.getHours() > 0 ? left : untimed).add(t);
 		}
+		if (guessed(takes))
+		{
+			// a time worked out from a stand-in rate says nothing: the kills are what is known
+			left.sort((a, b) -> Double.compare(a.getKills(), b.getKills()));
+			List<Take> byKills = new ArrayList<>(left);
+			byKills.addAll(rank(untimed));
+			return byKills;
+		}
 		// at equal rates the quicker one comes first, then screen order
 		left.sort((a, b) -> Double.compare(a.getHours(), b.getHours()));
 		List<Take> out = new ArrayList<>();
@@ -211,6 +219,22 @@ public final class TaskChoiceMath
 		}
 		out.addAll(rank(untimed));
 		return out;
+	}
+
+	/**
+	 * True when one of the offered tasks has no rate of your own, so its time is only the stand-in rate's. Times
+	 * cannot be compared then, and the order by time goes by kills.
+	 */
+	public static boolean guessed(List<Take> takes)
+	{
+		for (Take t : takes)
+		{
+			if (t.getHours() > 0 && t.isEstimated())
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** The least time among the takes that have one, in hours; -1 when none has. */
@@ -252,11 +276,14 @@ public final class TaskChoiceMath
 	{
 		List<Take> ranked = byTime ? rankByTime(takes) : rank(takes);
 		double quickest = quickest(takes);
+		boolean byKills = byTime && guessed(takes);
 		List<String> out = new ArrayList<>();
 		for (Take t : takes)
 		{
 			int at = ranked.indexOf(t);
-			out.add(byTime ? verdictByTime(at, ranked.size(), t.getHours(), quickest) : verdict(at, ranked.size(), t.getScore()));
+			String word = byTime ? verdictByTime(at, ranked.size(), t.getHours(), quickest) : verdict(at, ranked.size(), t.getScore());
+			// without a time to go by, the top one is the one with the fewest kills, and says so
+			out.add(byKills && at == 0 && !word.isEmpty() ? "FEWEST" : word);
 		}
 		return out;
 	}
@@ -264,7 +291,7 @@ public final class TaskChoiceMath
 	/** True for the word on the top option, whichever way it was picked. */
 	public static boolean isPick(String verdict)
 	{
-		return "BEST".equals(verdict) || "QUICKEST".equals(verdict);
+		return "BEST".equals(verdict) || "QUICKEST".equals(verdict) || "FEWEST".equals(verdict);
 	}
 
 	/** "32m", "1h 15m": hours to the nearest minute. "under 1m" below half a minute; "--" when unknown. */

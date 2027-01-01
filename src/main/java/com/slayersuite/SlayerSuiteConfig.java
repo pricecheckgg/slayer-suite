@@ -119,13 +119,13 @@ public interface SlayerSuiteConfig extends Config
 		return true;
 	}
 
-	@ConfigItem(keyName = "taskChoiceOverlay", name = "Task choice helper", description = "Beside each task on Mortimer's choice screen: your kills, xp and gp per hour on it, the time its amount takes at your rate, what its bonus is worth (points, extra xp, more or fewer kills, the boosted heart or gem odds and the superiors to expect), the items you lack and the best spot, with BEST on the one the numbers favour.", section = cardSection, position = 9)
+	@ConfigItem(keyName = "taskChoiceOverlay", name = "Task choice helper", description = "Beside each task on Mortimer's choice screen: your kills, xp and gp per hour on it, the time its amount takes at your rate, what its bonus is worth (points, extra xp, more or fewer kills, the boosted heart or gem odds and the superiors to expect), the items you lack and the best spot, with the pick marked. Which one is the pick is the next setting.", section = cardSection, position = 9)
 	default boolean taskChoiceOverlay()
 	{
 		return true;
 	}
 
-	@ConfigItem(keyName = "taskChoicePick", name = "Task choice pick", description = "Which task the task choice helper marks as the pick. Quickest until 50 tasks: the task that takes you the least time, marked QUICKEST, until you have finished 50 tasks with Mortimer and he offers a third choice. From then on, the best rates. Always the quickest: the least time, every time. Best rates: BEST on the one the numbers favour. Two tasks within a minute or a tenth of each other in time count as equally quick, and the better rates decide.", section = cardSection, position = 10)
+	@ConfigItem(keyName = "taskChoicePick", name = "Task choice pick", description = "Which task the task choice helper marks as the pick. Quickest until 50 tasks: the task that takes you the least time, marked QUICKEST, until you have finished 50 tasks with Mortimer and he offers a third choice. From then on, the best rates. Always the quickest: the least time, every time. Best rates: BEST on the one the numbers favour. Two tasks within a minute or a tenth of each other in time count as equally quick, and the better rates decide. With a task you have no rate for yet, the fewest kills decide, marked FEWEST.", section = cardSection, position = 10)
 	default com.slayersuite.card.TaskChoicePick taskChoicePick()
 	{
 		return com.slayersuite.card.TaskChoicePick.QUICKEST_UNTIL_UNLOCK;

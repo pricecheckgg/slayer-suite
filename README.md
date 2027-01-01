@@ -72,7 +72,7 @@ Slayer Suite reads the client, draws, and tells you things. It never attacks, pr
 
 | Section | What is in it |
 |---|---|
-| Task card | Show, compact, keep while not slaying or without a task, number tiles, style row, place row, small print, drop odds, task choice helper, hover card. |
+| Task card | Show, compact, keep while not slaying or without a task, number tiles, style row, place row, small print, drop odds, task choice helper and which task it picks, hover card. |
 | Readiness check | Show at the bank, recommended items, food, prayer restores, cannonballs. |
 | Alerts | Master switch, banner and its size, pause hotkey, thresholds (Hitpoints, falling fast, prayer, boost, idle, nearly done), a switch per alert, notifications by severity, chat line. |
 | Task complete | The completion card and how long it stays, count-up and sparkles, countdown on the last kills, superior cards, superior highlight, level up card. |

@@ -391,16 +391,16 @@ public class TaskChoiceMathTest
 	}
 
 	@Test
-	public void byTimeATaskWithoutHistoryIsTimedAtTheStandInRate()
+	public void byTimeATaskWithoutHistoryGoesByItsKills()
 	{
-		// 28 kills with no history take 28 minutes at the stand-in 60 an hour: quicker than 32 minutes of dust devils
+		// 28 kills with no history: the stand-in rate gives them a time, but the kills are what is known
 		Take guess = TaskChoiceMath.take(option("Bloodveld", 28, 28, TaskModifier.Kind.NONE, 0), Rates.wiki(120), 50, true, true, false);
 		assertTrue(guess.isEstimated());
 		assertEquals(28 / TaskChoiceMath.FALLBACK_KPH, guess.getHours(), 1e-9);
-		assertEquals(Arrays.asList("2ND", "QUICKEST"), TaskChoiceMath.verdicts(Arrays.asList(dustDevils(), guess), true));
-		// 200 kills at the stand-in rate are over three hours
-		Take longGuess = TaskChoiceMath.take(option("Bloodveld", 200, 200, TaskModifier.Kind.NONE, 0), Rates.wiki(120), 50, true, true, false);
-		assertEquals(Arrays.asList("QUICKEST", "2ND"), TaskChoiceMath.verdicts(Arrays.asList(dustDevils(), longGuess), true));
+		assertEquals(Arrays.asList("2ND", "FEWEST"), TaskChoiceMath.verdicts(Arrays.asList(dustDevils(), guess), true));
+		// 300 kills against about 215 dust devils: the dust devils are fewer
+		Take longGuess = TaskChoiceMath.take(option("Bloodveld", 300, 300, TaskModifier.Kind.NONE, 0), Rates.wiki(120), 50, true, true, false);
+		assertEquals(Arrays.asList("FEWEST", "2ND"), TaskChoiceMath.verdicts(Arrays.asList(dustDevils(), longGuess), true));
 	}
 
 	@Test
@@ -449,5 +449,25 @@ public class TaskChoiceMathTest
 		// one card over the edge alone
 		assertArrayEquals(new int[]{403}, TaskChoiceMath.place(new int[]{450}, new int[]{100}, 4, 503));
 		assertArrayEquals(new int[0], TaskChoiceMath.place(new int[0], new int[0], 4, 503));
+	}
+
+	@Test
+	public void withoutARateOfYourOwnTheFewestKillsArePickedAndSaidSo()
+	{
+		// a task never done is timed at a stand-in rate, which says nothing about a slow boss task
+		Rates none = Rates.wiki(70);
+		Take known = TaskChoiceMath.take(option("Wyrms", 40, 60, TaskModifier.Kind.NONE, 0), WYRMS, 62, true, true, false);
+		Take unknown = TaskChoiceMath.take(option("Birds", 20, 30, TaskModifier.Kind.NONE, 0), none, 1, false, true, false);
+		Take longUnknown = TaskChoiceMath.take(option("Dragons", 200, 250, TaskModifier.Kind.NONE, 0), none, 1, false, true, false);
+		assertTrue(unknown.isEstimated());
+		assertTrue(TaskChoiceMath.guessed(Arrays.asList(known, unknown)));
+		assertFalse(TaskChoiceMath.guessed(Arrays.asList(known, known)));
+		assertEquals(Arrays.asList("2ND", "FEWEST"), TaskChoiceMath.verdicts(Arrays.asList(known, unknown), true));
+		assertEquals("Birds", TaskChoiceMath.rankByTime(Arrays.asList(known, unknown)).get(0).getOption().getName());
+		// the stand-in rate would have made 225 dragons look like under four hours; they come last by kills
+		assertEquals(Arrays.asList("FEWEST", "2ND"), TaskChoiceMath.verdicts(Arrays.asList(known, longUnknown), true));
+		assertTrue(TaskChoiceMath.isPick("FEWEST"));
+		// by rates nothing changes
+		assertFalse(TaskChoiceMath.verdicts(Arrays.asList(known, unknown), false).contains("FEWEST"));
 	}
 }
