@@ -41,12 +41,12 @@ Slayer Suite reads the client, draws, and tells you things. It never attacks, pr
 
 ## While you fight
 
-- **Task card.** Kills left with a bar, ETA with the finish time, kills per hour, points and streak. The style to use, the superior, the finishing item. On a Mortimer task, his bonus as the game words it: extra points, more or fewer kills, clue chance, Slayer xp or superior unique chance, and with that last one the odds of a heart or gem per superior, boosted and plain. Where you are, with cannon, multi and safespot chips, or the pinned spot and the next step. A gear checklist: have, bring, missing.
+- **Task card.** Kills left with a bar, ETA with the finish time, kills per hour, points and streak. The rate is counted from when you start fighting, and for the first ten minutes leans on your usual rate for the task, so the first quick kills do not set it. The style to use, the superior, the finishing item. On a Mortimer task, his bonus as the game words it: extra points, more or fewer kills, clue chance, Slayer xp or superior unique chance, and with that last one the odds of a heart or gem per superior, boosted and plain. Where you are, with cannon, multi and safespot chips, or the pinned spot and the next step. A gear checklist: have, bring, missing.
 - **Drop odds.** The monster's rarest drops with your kills since the last one and the chance you would have had it by now, from the wiki rates and your own kills.
 - **Hover card.** Hover a task monster: Hitpoints, max hit, attack style, weakness, Slayer xp, the finishing item, poison and cannon warnings. Out of the way of the game's own hover text.
 - **One alert at a time.** Low Hitpoints, Hitpoints falling fast (your own damage over the last fifteen seconds, carried on), venom, poison without a cure, low prayer, a boost wearing off, attacking the wrong thing, missing items, cannon empty or broken, a goading potion about to wear off and worn off, the aggression timer, standing idle, supplies running out early, nearly done, superior, task done. Banner, RuneLite notification by severity, chat line, sound, a pause hotkey.
 - **A superior you cannot miss.** Its outline and tile glow violet with SUPERIOR over its head until you attack it. An arrow at the edge of the view points at it when it is off screen. A dot pulses on the minimap. The alert and sound repeat every eight seconds until you engage it. A violet card when it spawns, a gold SUPERIOR DOWN card when it dies.
-- **Money on the floor.** Your drops worth more than a threshold are outlined where they fell with the item, its value and the time until it vanishes. Drops a value filter hides are marked whatever they are worth: ancient shards, dark totem pieces, brimstone and Larran's keys, clue scrolls, and anything else you add to the list. An option, off unless you turn it on, puts Take for a marked drop at the top of the menu, so a left click picks it up even when a monster stands on it. The card totals what lies there; an alert fires with thirty seconds left.
+- **Money on the floor.** Your drops worth more than a threshold are outlined where they fell with the item, its value and the time until it vanishes. Drops a value filter hides are marked whatever they are worth: ancient shards, dark totem pieces, brimstone and Larran's keys, clue scrolls, and anything else you add to the list. An option, off unless you turn it on, puts Take for a marked drop at the top of the menu, so a left click picks it up even when a monster stands on it. The card totals what lies there and names a marked drop that has no price; an alert fires with thirty seconds left, for those too.
 - **Attack guard.** Attack on monsters that do not count for your task is pushed off left-click or hidden.
 - **Slaying mode.** Everything is on while you have a task and are in its area, fought a task monster in the last five minutes, or carry a slayer helmet, and quiet otherwise. You never switch the plugin off to do something else.
 
@@ -152,18 +152,18 @@ Three hand-maintained files hold what the wiki does not state in a machine-reada
 
 | Package | Role |
 |---|---|
-| `task` | `TaskTracker` reads the task from the game's tables and the core service, counts kills, detects completion, points earned and spent, stored tasks and the superior standing. `GameTaskTable` is the table lookup. `SlayerMode` decides when the plugin is awake. |
+| `task` | `TaskTracker` reads the task from the game's tables and the core service, counts kills, detects completion, points earned and spent, stored tasks and the superior standing. `KillRate` works out kills per hour. `GameTaskTable` is the table lookup. `SlayerMode` decides when the plugin is awake. |
 | `data` | `SlayerDataset` loads the dataset and answers lookups by any spelling of a task name and by map region; `TravelPoints` holds the banks and masters. |
 | `card` | The task card, the hover card, the task choice helper, the task complete and level up cards, and the superior highlight. |
 | `readiness` | `ReadinessChecker` scans equipment, inventory and the open bank; `ReadinessOverlay` draws the bank list. |
 | `alerts` | `AlertKind` is the priority table; `AlertEngine` evaluates the sources and fans out to the banner, the notifier, chat and sounds. |
 | `guard` | `AttackGuard`, the menu-entry filter. |
 | `advisor` | `LocationScorer` ranks spots through `AccountState`; `Advisor` keeps the pin, the next step and the travel options; `LoopGuide` carries the route on to the bank and the master between tasks; `GpsOverlay`, `PathOverlay` and `FairyDialOverlay` draw the arrow, the floor path and the dial helper; `HouseScanner` remembers your furniture; `SlayerSuitePanel` is the side panel. |
-| `route` | `WorldMap` decodes the walkable-tile map, `TransportTable` the doors, stairs, caves and shortcuts, `Router` searches, `Planner` weighs teleports and rides, `RouteService` keeps the route as you move, and `ReplanPolicy` decides when a new search is worth it: at once for a new pin or a teleport, rarely while you are not slaying, never twice for a spot with no way. |
+| `route` | `WorldMap` decodes the walkable-tile map, `TransportTable` the doors, stairs, caves and shortcuts, `Router` searches into buffers that `SearchThread` owns and `SearchBudget` sizes to the free heap, `Planner` weighs teleports and rides, `RouteService` keeps the route as you move, and `ReplanPolicy` decides when a new search is worth it: at once for a new pin or a teleport, rarely while you are not slaying, never twice for a spot with no way. |
 | `history` | `TaskHistory` keeps per-task stats, the assignment totals, the loot ledger, the per-day totals and level records; `PickupMatcher` turns inventory gains into confirmed drops; `FloorLootOverlay` marks your drops on the floor, `MarkedDrops` is the always-mark list, and `FloorLootMenu` is the optional Take-first rule. |
 | `trip` | `TripTracker` measures consumption per kill and projects kills until dry. |
 | `sounds` | `SoundPlayer`, bundled sounds with per-file overrides. |
-| `ui` | `Palette`, the one set of colours every in-game surface uses. |
+| `ui` | `Palette`, the one set of colours every in-game surface uses, and `PanelText`, the wording and fitting of the side panel's lines. |
 
 ## Credits
 
