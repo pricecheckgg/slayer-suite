@@ -65,7 +65,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 @PluginDependency(SlayerPlugin.class)
 public class SlayerSuitePlugin extends Plugin
 {
-	public static final String VERSION = "0.8.14";
+	public static final String VERSION = "0.8.15";
 
 	@Inject
 	private EventBus eventBus;
