@@ -185,6 +185,47 @@ public class AccountState implements AccountView
 		}
 	}
 
+	/**
+	 * The dock of each boat of yours that Teleport to Boat can reach: it has a greater teleport focus and lies at a
+	 * dock, not lost, capsized or in a bottle. The game keeps a dock id and a focus value for each of five boat slots.
+	 * Client thread.
+	 */
+	public java.util.List<Integer> boatDocks()
+	{
+		java.util.List<Integer> out = new java.util.ArrayList<>();
+		if (client.getGameState() != GameState.LOGGED_IN)
+		{
+			return out;
+		}
+		int stride = VarbitID.SAILING_BOAT_2_OWNED - VarbitID.SAILING_BOAT_1_OWNED;
+		for (int slot = 0; slot < BOAT_SLOTS; slot++)
+		{
+			int at = slot * stride;
+			if (client.getVarbitValue(VarbitID.SAILING_BOAT_1_OWNED + at) == 0)
+			{
+				continue;
+			}
+			int dock = client.getVarbitValue(VarbitID.SAILING_BOAT_1_PORT + at);
+			if (boatReachable(client.getVarbitValue(VarbitID.SAILING_BOAT_1_TELEPORT_FOCUS + at), dock) && !out.contains(dock))
+			{
+				out.add(dock);
+			}
+		}
+		return out;
+	}
+
+	private static final int BOAT_SLOTS = 5;
+	/** A slot's focus value for the greater teleport focus; the basic one only lets the boat be summoned. */
+	static final int GREATER_FOCUS = 2;
+	/** From this dock value up the boat is not at a dock: lost at sea, capsized, or bottled. */
+	static final int DOCK_NOWHERE = 253;
+
+	/** Whether Teleport to Boat reaches a boat with this focus value, moored at this dock value. */
+	static boolean boatReachable(int focus, int dock)
+	{
+		return focus >= GREATER_FOCUS && dock >= 0 && dock < DOCK_NOWHERE;
+	}
+
 	public boolean bankEverSeen()
 	{
 		return readiness.getBankSeenAt() > 0;

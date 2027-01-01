@@ -21,6 +21,7 @@ public class TravelPoints
 {
 	private static final String BANKS = "/com/slayersuite/data/banks.tsv";
 	private static final String MASTERS = "/com/slayersuite/data/masters.tsv";
+	private static final String MOORINGS = "/com/slayersuite/data/moorings.tsv";
 
 	@Value
 	public static class Point
@@ -36,6 +37,17 @@ public class TravelPoints
 		int masterId;
 		/** The place a master stands in, for the label. */
 		String place;
+	}
+
+	/** A mooring point: the tile you step off your boat onto, and the game's id for its dock. */
+	@Value
+	public static class Mooring
+	{
+		String name;
+		int x;
+		int y;
+		int plane;
+		int dock;
 	}
 
 	/** What a bank asks of you before you can use it, as far as the plugin can check. */
@@ -61,12 +73,20 @@ public class TravelPoints
 
 	private volatile List<Point> banks = Collections.emptyList();
 	private volatile List<Point> masters = Collections.emptyList();
+	private volatile List<Mooring> moorings = Collections.emptyList();
 
 	public synchronized void load()
 	{
 		banks = read(BANKS, false);
 		masters = read(MASTERS, true);
-		log.debug("Slayer Suite travel points: {} banks, {} masters", banks.size(), masters.size());
+		List<Mooring> m = new ArrayList<>();
+		for (Point p : read(MOORINGS, true))
+		{
+			// the mooring file has the dock id where the master file has the master's
+			m.add(new Mooring(p.getName(), p.getX(), p.getY(), p.getPlane(), p.getMasterId()));
+		}
+		moorings = m;
+		log.debug("Slayer Suite travel points: {} banks, {} masters, {} moorings", banks.size(), masters.size(), moorings.size());
 	}
 
 	private static List<Point> read(String resource, boolean masterFile)
@@ -128,6 +148,24 @@ public class TravelPoints
 	public List<Point> masters()
 	{
 		return masters;
+	}
+
+	public List<Mooring> moorings()
+	{
+		return moorings;
+	}
+
+	/** The mooring point of the dock with this id, or null. */
+	public Mooring mooring(int dock)
+	{
+		for (Mooring m : moorings)
+		{
+			if (m.getDock() == dock)
+			{
+				return m;
+			}
+		}
+		return null;
 	}
 
 	/** The Slayer master with this NPC name, or null. */

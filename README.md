@@ -26,13 +26,13 @@ Slayer Suite reads the client, draws, and tells you things. It never attacks, pr
 ## Getting there
 
 - **Chevrons from your feet.** A route searched on a map of every walkable tile with its doors, stairs, ladders, caves, trapdoors and the Agility shortcuts you can use, plus spirit trees, fairy rings, gnome gliders, boats and charter ships from the stop nearest you.
-- **Teleports weighed in.** Items, spells, house portals and mounts you own are costed against the walk and named when clearly quicker. A walk is drawn whenever one exists.
+- **Teleports weighed in.** Items, spells, house portals and mounts you own are costed against the walk. When one is clearly quicker the card leads with it; otherwise it is named beside the walk. Teleport to Boat counts too: the game says where each boat of yours is moored and whether it has a greater teleport focus. A walk is drawn whenever one exists.
 - **Every transport marked.** Each door, stair and ride on the way is outlined with the option to click; a fairy ring with the code to dial.
 - **Fairy ring dials.** On the ring's dial screen: the code, which dial to turn, which way, how many clicks, then the teleport button once it reads right.
 - **Minimap and world map.** The next stretch dotted on the minimap; the whole plan on the world map, with where your teleport lands.
 - **Cannon here.** A tile covering the most spawns, when you own a cannon and the spot allows one.
 - **Learns the way in.** An entrance the tables lack is learned the first time you use it.
-- **Between tasks.** When the assignment ends the chevrons carry on: to the nearest bank you can use when you carry fewer than three food or your inventory is nearly full, then back to the master you took the task from. Twenty minutes or until the next task. Off by a setting.
+- **Between tasks.** When the assignment ends the chevrons carry on: back to the master you took the task from and, once you have the new task, to the bank you can reach quickest with the teleports you carry, when you are short of food or space or lack something the task needs. Then to the spot. A setting puts the bank first instead, or switches it off.
 
 ## At the bank
 
@@ -128,7 +128,7 @@ A chime when the task ends, an 8-bit encounter jingle when a superior spawns, a 
 ## The dataset
 
 - `src/main/resources/com/slayersuite/data/monsters.json`: one record per assignment. Names and aliases, the NPC ids that count, every variant with its combat level, Slayer experience, Hitpoints, attack styles, poison flags and rare drop rates, the superiors, every location with its map regions and whether it is multicombat, cannonable or safespottable, the master ranges, requirements, and the hand-maintained item rules and style.
-- `banks.tsv`, `masters.tsv` and `fairy-codes.tsv` beside it: every bank, every Slayer master and every fairy ring code with its tile, for the route between tasks and the dial helper.
+- `banks.tsv`, `masters.tsv`, `moorings.tsv` and `fairy-codes.tsv` beside it: every bank, every Slayer master, every mooring point with its dock id and every fairy ring code with its tile, for the route between tasks, Teleport to Boat and the dial helper.
 - `src/main/resources/com/slayersuite/route/`: the walkable-tile map and transport tables of the Shortest Path project, taken at the commit in `SOURCE_COMMIT` and refreshed with `tools/sync-route-data.sh`. `transports/extra-transports.tsv` holds ways those tables lack. See `THIRD-PARTY-NOTICES.md`.
 
 Everything from the wiki is built by `tools/build-dataset.py`:

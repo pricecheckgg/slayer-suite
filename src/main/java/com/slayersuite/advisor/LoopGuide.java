@@ -28,9 +28,10 @@ import net.runelite.api.gameval.InventoryID;
 import net.runelite.client.eventbus.Subscribe;
 
 /**
- * Keeps the route going once an assignment ends: to the nearest bank you can use when food is low
- * or the inventory is nearly full, then back to the Slayer master you took the task from. The
- * advisor asks it every tick without a task and pins whatever it answers.
+ * Keeps the route going once an assignment ends. In the usual order it leads back to the Slayer master you took the
+ * task from and, once the new task is yours, to the bank you can reach quickest when you are short of food or space or
+ * lack something the task needs. In the other order the bank comes first. The advisor asks it every tick and pins
+ * whatever it answers.
  */
 @Slf4j
 @Singleton
@@ -47,6 +48,10 @@ public class LoopGuide
 	private static final int CANDIDATES = 4;
 	private static final int FOOD_SHORT = 3;
 	private static final int SLOTS_SHORT = 3;
+	/** A task counts as just given for this long after you spoke to a master. */
+	private static final long ASSIGNED_MS = 5 * 60_000L;
+	/** The bank leg for a new task is dropped after this long without a bank. */
+	private static final long TASK_BANK_MS = 15 * 60_000L;
 
 	public enum Leg
 	{
@@ -72,6 +77,11 @@ public class LoopGuide
 	private boolean bankOpen;
 	private boolean banked;
 	private long arrivedAt;
+	/** The bank leg is for a task you were just given: it ends at the bank, and the spot comes next. */
+	private boolean forTask;
+	private long forTaskAt;
+	/** A rough count of ticks to a bank, teleports you carry included; the advisor hands it over. Without it the nearest bank in a straight line wins. */
+	private java.util.function.ToIntFunction<TravelPoints.Point> bankTicks;
 	private LocationRecord masterLoc;
 	@Getter
 	private volatile String masterName;
@@ -107,7 +117,7 @@ public class LoopGuide
 		switch (leg)
 		{
 			case BANK:
-				return "Bank first: " + bankName + (masterName != null ? ", then " + masterName : "");
+				return "Bank first: " + bankName + (!forTask && masterName != null ? ", then " + masterName : "");
 			case MASTER:
 				return "Back to " + masterName;
 			default:
@@ -172,6 +182,97 @@ public class LoopGuide
 		return leg == Leg.NONE ? null : target;
 	}
 
+	/** Hands over the count the bank choice goes by. */
+	void rankBanksBy(java.util.function.ToIntFunction<TravelPoints.Point> ticks)
+	{
+		bankTicks = ticks;
+	}
+
+	/** True while the guide leads to a bank for a task you were just given. */
+	public boolean bankingForTask()
+	{
+		return forTask && leg == Leg.BANK;
+	}
+
+	/**
+	 * A task has arrived, on the client thread. In the master-first order this is where the bank comes in: the answer
+	 * is the bank to go to before the spot, or null to go straight to the spot.
+	 */
+	LocationRecord assigned(boolean lacking)
+	{
+		long now = System.currentTimeMillis();
+		boolean fresh = tracker.getLastMasterAt() > 0 && now - tracker.getLastMasterAt() < ASSIGNED_MS;
+		reset();
+		if (config.loopGuide() != LoopMode.MASTER_THEN_BANK || !fresh || client.getGameState() != GameState.LOGGED_IN
+			|| !(lacking || suppliesShort()))
+		{
+			return null;
+		}
+		candidates.addAll(bankCandidates());
+		if (candidates.isEmpty())
+		{
+			return null;
+		}
+		forTask = true;
+		forTaskAt = now;
+		candidateAt = now;
+		leg = Leg.BANK;
+		target = candidates.get(0);
+		bankName = target.getName();
+		log.debug("Slayer Suite loop: bank for the new task, {} ({} candidates)", bankName, candidates.size());
+		return target;
+	}
+
+	/** Called each tick with a task while its bank leg runs: the bank to guide to, or null once the leg is over. */
+	LocationRecord tickTask(boolean arrivedAtTarget)
+	{
+		if (!bankingForTask())
+		{
+			return null;
+		}
+		if (client.getGameState() != GameState.LOGGED_IN)
+		{
+			return target;
+		}
+		long now = System.currentTimeMillis();
+		if (arrivedAtTarget && arrivedAt == 0)
+		{
+			arrivedAt = now;
+		}
+		// any bank counts: the pinned one is only the quickest the guide could see
+		boolean done = banked && !bankOpen;
+		boolean gaveUp = (arrivedAt > 0 && now - arrivedAt > BANK_WAIT_MS) || now - forTaskAt > TASK_BANK_MS
+			|| config.loopGuide() != LoopMode.MASTER_THEN_BANK;
+		if (done || gaveUp)
+		{
+			reset();
+			return null;
+		}
+		if (!arrivedAtTarget && now - candidateAt > PLAN_SETTLE_MS && routes.plan() != null && !routes.reached())
+		{
+			// the router cannot get to this bank from here: the next quickest, then straight to the spot
+			if (candidate + 1 >= candidates.size())
+			{
+				reset();
+				return null;
+			}
+			candidate++;
+			target = candidates.get(candidate);
+			candidateAt = now;
+			bankName = target.getName();
+		}
+		return target;
+	}
+
+	/** You pinned something else, or walked into one of the task's spots: the bank leg is over. */
+	void dropTaskLeg()
+	{
+		if (forTask)
+		{
+			reset();
+		}
+	}
+
 	private void begin(long fin, long now)
 	{
 		startedFor = fin;
@@ -219,6 +320,8 @@ public class LoopGuide
 		candidate = 0;
 		arrivedAt = 0;
 		banked = false;
+		forTask = false;
+		forTaskAt = 0;
 	}
 
 	/** The master you spoke to most recently, else the one whose list the finished task came from. */
@@ -259,11 +362,41 @@ public class LoopGuide
 			}
 		}
 		List<LocationRecord> out = new ArrayList<>();
-		for (TravelPoints.Point b : TravelPoints.nearest(usable, wp.getX(), wp.getY(), CANDIDATES))
+		for (TravelPoints.Point b : quickest(usable, bankTicks, wp.getX(), wp.getY(), CANDIDATES))
 		{
 			out.add(spot(b.getName(), b));
 		}
 		return out;
+	}
+
+	/**
+	 * The n banks quickest to reach: by the given count of ticks where there is one, the straight line breaking ties,
+	 * else the nearest in a straight line.
+	 */
+	static List<TravelPoints.Point> quickest(List<TravelPoints.Point> banks, java.util.function.ToIntFunction<TravelPoints.Point> ticks, int x, int y, int n)
+	{
+		if (ticks == null)
+		{
+			return TravelPoints.nearest(banks, x, y, n);
+		}
+		java.util.Map<TravelPoints.Point, Integer> cost = new java.util.IdentityHashMap<>();
+		for (TravelPoints.Point b : banks)
+		{
+			cost.put(b, ticks.applyAsInt(b));
+		}
+		List<TravelPoints.Point> sorted = new ArrayList<>(banks);
+		sorted.sort((a, b) ->
+		{
+			int c = Integer.compare(cost.get(a), cost.get(b));
+			return c != 0 ? c : Integer.compare(TravelPoints.distance(a, x, y), TravelPoints.distance(b, x, y));
+		});
+		return sorted.size() > n ? new ArrayList<>(sorted.subList(0, n)) : sorted;
+	}
+
+	/** Ticks to run this many tiles in a straight line. */
+	static int runTicks(int tiles)
+	{
+		return (Math.max(0, tiles) + 1) / 2;
 	}
 
 	private boolean meets(TravelPoints.Requirement r)

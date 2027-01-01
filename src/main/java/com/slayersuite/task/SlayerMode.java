@@ -69,6 +69,12 @@ public class SlayerMode
 		{
 			return "slayer helmet with you";
 		}
+		long given = System.currentTimeMillis() - tracker.getLastMasterAt();
+		if (config.loopGuide() != com.slayersuite.advisor.LoopMode.OFF && tracker.getLastMasterAt() > 0 && given < com.slayersuite.advisor.LoopGuide.LOOP_MS)
+		{
+			// fresh from the master: the way to the bank and the spot is what you want to see now
+			return "spoke to a Slayer master " + (given / 60_000L) + "m ago";
+		}
 		return null;
 	}
 

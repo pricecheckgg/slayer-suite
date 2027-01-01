@@ -501,10 +501,10 @@ public interface SlayerSuiteConfig extends Config
 		return 200;
 	}
 
-	@ConfigItem(keyName = "loopGuide", name = "After a task", description = "Keep routing once the assignment ends: back to the Slayer master you took it from, or first to the nearest bank you can use when you carry fewer than three food or have three or fewer free inventory slots. Runs for twenty minutes or until the next task.", section = routeSection, position = 4)
+	@ConfigItem(keyName = "loopGuide", name = "After a task", description = "Keep routing once the assignment ends. The master, then the bank: back to the Slayer master you took the task from and, once you have the new one, to the bank you can reach quickest with the teleports you carry, when you are short of food or space or lack something the task needs. Bank when short, then the master: the bank comes first. Runs for twenty minutes.", section = routeSection, position = 4)
 	default LoopMode loopGuide()
 	{
-		return LoopMode.BANK_THEN_MASTER;
+		return LoopMode.MASTER_THEN_BANK;
 	}
 
 	@ConfigItem(keyName = "routeMinimap", name = "Route on the minimap", description = "Dots along the next stretch of the route on the minimap.", section = routeSection, position = 5)

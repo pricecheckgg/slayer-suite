@@ -6,6 +6,9 @@ The walkable-tile map (`collision-map.zip`) and the transport tables (`transport
 `src/main/resources/com/slayersuite/route/`, and the map decoding in `WorldMap.java`, come from the
 Shortest Path RuneLite plugin by Skretzo and contributors, https://github.com/Skretzo/shortest-path,
 taken at the commit recorded in `SOURCE_COMMIT` and refreshed with `tools/sync-route-data.sh`.
+The mooring points in `src/main/resources/com/slayersuite/data/moorings.tsv`, each with the tile you step off onto
+and the game's dock id, come from the same plugin's `sailing/moorings.tsv` at commit
+a78c5f96b05ef324cde17b7f50d3c63ef8aeca59.
 They are used under the BSD 2-Clause License reproduced below.
 
 ```

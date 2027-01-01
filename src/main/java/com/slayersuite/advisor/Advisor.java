@@ -8,6 +8,7 @@ import com.slayersuite.route.Router;
 import com.slayersuite.route.Transport;
 import com.slayersuite.data.LocationRecord;
 import com.slayersuite.data.TaskRecord;
+import com.slayersuite.data.TravelPoints;
 import com.slayersuite.readiness.ReadinessChecker;
 import com.slayersuite.task.TaskChanged;
 import com.slayersuite.task.TaskTracker;
@@ -60,6 +61,7 @@ public class Advisor
 	private final RouteService routes;
 	private final LoopGuide loop;
 	private final ClientThread clientThread;
+	private final TravelPoints points;
 
 	private volatile List<ScoredLocation> ranked = Collections.emptyList();
 	@Getter
@@ -89,8 +91,10 @@ public class Advisor
 	private boolean autoPinned;
 
 	@Inject
-	public Advisor(Client client, SlayerSuiteConfig config, TaskTracker tracker, AccountState account, TravelData travel, ReadinessChecker readiness, WorldMapPointManager mapPoints, EventBus eventBus, RouteService routes, LoopGuide loop, ClientThread clientThread)
+	public Advisor(Client client, SlayerSuiteConfig config, TaskTracker tracker, AccountState account, TravelData travel, ReadinessChecker readiness, WorldMapPointManager mapPoints, EventBus eventBus, RouteService routes, LoopGuide loop, ClientThread clientThread, TravelPoints points)
 	{
+		this.points = points;
+		loop.rankBanksBy(this::roughTicksTo);
 		this.eventBus = eventBus;
 		this.routes = routes;
 		this.loop = loop;
@@ -495,34 +499,16 @@ public class Advisor
 	private List<Planner.Landing> landings(LocationRecord loc)
 	{
 		List<Planner.Landing> out = new ArrayList<>();
+		boolean loopTarget = loc != null && loop.owns(loc);
 		for (TravelOption o : travelOptions(loc))
 		{
-			if (!o.isUsable() || o.getLanding() == null)
+			int ticks = landingTicks(o, loopTarget);
+			if (ticks >= 0)
 			{
-				continue;
+				out.add(new Planner.Landing(o.getLabel(), o.getStatus() == null ? "" : o.getStatus(), Packed.of(o.getLanding()[0], o.getLanding()[1], 0), ticks));
 			}
-			String label = o.getLabel() == null ? "" : o.getLabel();
-			if (label.startsWith("Fairy ring") || label.equalsIgnoreCase("Spirit tree"))
-			{
-				// rings and trees are stops you walk to; the planner rides them from the nearest stop
-				continue;
-			}
-			String st = o.getStatus() == null ? "" : o.getStatus();
-			int ticks = 10;
-			if (st.startsWith("in bank") || st.startsWith("seen in your bank"))
-			{
-				ticks = 90;
-			}
-			else if (st.startsWith("needs the"))
-			{
-				ticks = 120;
-			}
-			else if (st.startsWith("in your house"))
-			{
-				ticks = st.contains("no quick way") ? 60 : 18;
-			}
-			out.add(new Planner.Landing(o.getLabel(), st, Packed.of(o.getLanding()[0], o.getLanding()[1], 0), ticks));
 		}
+		out.addAll(boatLandings());
 		// A fairy ring or spirit tree in your house (or the combined tree) reaches every stop of its
 		// network: the few stops nearest the spot become landings, home teleport and ride included.
 		if (loc != null && loc.hasCoordinates() && account.houseScanned())
@@ -539,6 +525,151 @@ public class Advisor
 			}
 		}
 		return out;
+	}
+
+	/**
+	 * Ticks to use a teleport before the walk from where it lands, or -1 when it is no landing to plan with. On the way
+	 * to a bank or a Slayer master there is no bank to fetch an item from first, so only what you carry, cast or have
+	 * at home counts there.
+	 */
+	static int landingTicks(TravelOption o, boolean loopTarget)
+	{
+		if (o == null || !o.isUsable() || o.getLanding() == null)
+		{
+			return -1;
+		}
+		String label = o.getLabel() == null ? "" : o.getLabel();
+		if (label.startsWith("Fairy ring") || label.equalsIgnoreCase("Spirit tree"))
+		{
+			// rings and trees are stops you walk to; the planner rides them from the nearest stop
+			return -1;
+		}
+		String st = o.getStatus() == null ? "" : o.getStatus();
+		if (st.startsWith("in bank") || st.startsWith("seen in your bank"))
+		{
+			return loopTarget ? -1 : 90;
+		}
+		if (st.startsWith("needs the"))
+		{
+			return loopTarget ? -1 : 120;
+		}
+		if (st.startsWith("in your house"))
+		{
+			return st.contains("no quick way") ? 60 : 18;
+		}
+		return 10;
+	}
+
+	/**
+	 * Teleport to Boat lands at the mooring point where your boat lies, when the boat has a greater teleport focus. One
+	 * landing for each such boat, as long as you carry the tablet or a cape that casts it, or can cast the spell.
+	 */
+	private List<Planner.Landing> boatLandings()
+	{
+		List<Planner.Landing> out = new ArrayList<>();
+		List<Integer> docks = account.boatDocks();
+		if (docks.isEmpty())
+		{
+			return out;
+		}
+		String how;
+		String status = "carried";
+		if (carries("Teleport to boat"))
+		{
+			how = "Teleport to Boat tablet";
+		}
+		else if (carries("Sailing cape"))
+		{
+			how = "Sailing cape: Teleport to Boat";
+		}
+		else if (carries("Max cape"))
+		{
+			how = "Max cape: Teleport to Boat";
+		}
+		else if (account.skillLevel("MAGIC") >= BOAT_SPELL_MAGIC && account.questFinished("PANDEMONIUM") && account.spellbook() == 0)
+		{
+			how = "Teleport to Boat";
+			status = "spell";
+		}
+		else
+		{
+			return out;
+		}
+		for (int dock : docks)
+		{
+			TravelPoints.Mooring m = points.mooring(dock);
+			if (m != null)
+			{
+				out.add(new Planner.Landing(how, status, Packed.of(m.getX(), m.getY(), m.getPlane()), 10));
+			}
+		}
+		return out;
+	}
+
+	/** Teleport to Boat is a standard spell at this Magic level, after Pandemonium. */
+	private static final int BOAT_SPELL_MAGIC = 67;
+
+	/** In the inventory or worn, by the start of its name. */
+	private boolean carries(String itemName)
+	{
+		String n = com.slayersuite.data.ItemNames.normalize(itemName);
+		java.util.Set<String> held = readiness.heldNames();
+		return held.contains(n) || startsWithAny(held, n);
+	}
+
+	/**
+	 * A rough count of ticks from here to a bank: on foot in a straight line, or from where a teleport you carry, cast or
+	 * have at home lands, your boat included. Only for putting banks in order; the router plans the real way to the one
+	 * that wins. Client thread.
+	 */
+	int roughTicksTo(TravelPoints.Point bank)
+	{
+		Player me = client.getLocalPlayer();
+		if (me == null || bank == null)
+		{
+			return Integer.MAX_VALUE;
+		}
+		WorldPoint wp = me.getWorldLocation();
+		int best = LoopGuide.runTicks(TravelPoints.distance(bank, wp.getX(), wp.getY()));
+		if (roughLandingsTick != tick || roughLandings == null)
+		{
+			List<int[]> l = new ArrayList<>();
+			TravelData.Entry e = travel.find("Loop travel");
+			if (e != null)
+			{
+				for (TravelOption o : optionsOf(e))
+				{
+					int ticks = landingTicks(o, true);
+					if (ticks >= 0)
+					{
+						l.add(new int[]{o.getLanding()[0], o.getLanding()[1], ticks});
+					}
+				}
+			}
+			for (Planner.Landing b : boatLandings())
+			{
+				l.add(new int[]{Packed.x(b.tile), Packed.y(b.tile), b.ticks});
+			}
+			roughLandings = l;
+			roughLandingsTick = tick;
+		}
+		for (int[] l : roughLandings)
+		{
+			best = Math.min(best, l[2] + LoopGuide.runTicks(TravelPoints.distance(bank, l[0], l[1])));
+		}
+		return best;
+	}
+
+	private List<int[]> roughLandings;
+	private int roughLandingsTick = -1;
+
+	/**
+	 * Whether the card should lead with the teleport instead of the walk the chevrons show: it must save a quarter of
+	 * the trip and at least fifteen seconds, or the walk is the simpler thing to say.
+	 */
+	static boolean teleportFirst(int savedTicks, int walkTicks)
+	{
+		return savedTicks >= 25 && savedTicks * 4 >= walkTicks;
 	}
 
 	private List<Planner.Landing> houseLandings(String label, Transport.Kind kind, int goal, int ticks)
@@ -639,6 +770,13 @@ public class Advisor
 				return "Use " + how + where + ", then " + rest + time;
 			}
 			String quicker = "";
+			if (plan.teleport != null && routes.showingWalk() && teleportFirst(plan.walkTicks() - plan.ticks, plan.walkTicks()))
+			{
+				// clearly quicker than the walk the chevrons show: say the teleport, and what it saves
+				String how = plan.teleport.label.replace("House: ", "house ");
+				return "Use " + how + ": about " + TaskTracker.formatDuration((plan.walkTicks() - plan.ticks) * 600L) + " quicker than the "
+					+ TripMath.formatK(walk) + "-tile walk the chevrons show";
+			}
 			if (plan.teleport != null && routes.showingWalk())
 			{
 				int saved = plan.walkTicks() - plan.ticks;
@@ -896,6 +1034,13 @@ public class Advisor
 		{
 			return out;
 		}
+		return optionsOf(e);
+	}
+
+	/** The teleports one travel entry lists, each with whether this account can use it now. */
+	private List<TravelOption> optionsOf(TravelData.Entry e)
+	{
+		List<TravelOption> out = new ArrayList<>();
 		for (TravelData.Teleport t : e.getTeleports())
 		{
 			boolean usable;
@@ -1032,7 +1177,14 @@ public class Advisor
 		travelTicksFor = null;
 		refresh();
 		ScoredLocation best = best();
-		if (config.autoDestination())
+		LocationRecord bank = loop.assigned(!readiness.requiredMissing().isEmpty());
+		if (bank != null)
+		{
+			// the master-first order: the bank for this task comes before its spot
+			setDestination(bank);
+			autoPinned = true;
+		}
+		else if (config.autoDestination())
 		{
 			setDestination(best == null ? null : best.getLocation());
 			autoPinned = best != null;
@@ -1114,6 +1266,36 @@ public class Advisor
 				}
 			}
 		}
+		else if (loop.bankingForTask())
+		{
+			if (destination == null || !loop.owns(destination))
+			{
+				// you pinned something else, or walked into one of the task's spots
+				loop.dropTaskLeg();
+			}
+			else
+			{
+				LocationRecord want = loop.tickTask(arrived);
+				if (want == null)
+				{
+					// banked: on to the spot
+					ScoredLocation best = best();
+					if (config.autoDestination() && best != null)
+					{
+						setDestination(best.getLocation());
+						autoPinned = true;
+					}
+					else
+					{
+						clearDestination();
+					}
+				}
+				else if (want != destination)
+				{
+					setDestination(want);
+				}
+			}
+		}
 		LocationRecord focus = destination;
 		if (focus == null)
 		{
@@ -1138,6 +1320,10 @@ public class Advisor
 				cachedTravelFor = focus;
 			}
 			nextStep = destination != null ? computeNextStep(destination) : "";
+			if (!nextStep.isEmpty() && loop.bankingForTask() && loop.owns(destination))
+			{
+				nextStep = loop.describe() + ". " + nextStep;
+			}
 		}
 		else
 		{
@@ -1167,7 +1353,7 @@ public class Advisor
 			notifyListener();
 		}
 		LocationRecord pinned = destination;
-		if (pinned != null && !arrived)
+		if (pinned != null && !arrived && !loop.owns(pinned))
 		{
 			LocationRecord atHand = spotAtHand(pinned);
 			if (atHand != null)

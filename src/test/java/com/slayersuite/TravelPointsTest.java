@@ -61,6 +61,25 @@ public class TravelPointsTest
 	}
 
 	@Test
+	public void mooringPointsLoadWithTheirDocks()
+	{
+		TravelPoints p = load();
+		assertTrue("only " + p.moorings().size() + " moorings", p.moorings().size() >= 60);
+		TravelPoints.Mooring cavern = p.mooring(60);
+		assertNotNull(cavern);
+		assertEquals("Wyrmscraig Cavern", cavern.getName());
+		assertEquals(2583, cavern.getX());
+		assertEquals(8605, cavern.getY());
+		assertEquals("Port Sarim", p.mooring(0).getName());
+		assertNull(p.mooring(253));
+		java.util.Set<Integer> docks = new java.util.HashSet<>();
+		for (TravelPoints.Mooring m : p.moorings())
+		{
+			assertTrue("dock " + m.getDock() + " twice", docks.add(m.getDock()));
+		}
+	}
+
+	@Test
 	public void nearestBankFoldsDungeons()
 	{
 		TravelPoints p = load();
