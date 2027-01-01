@@ -1,4 +1,4 @@
-<h1 align="center"><img src="icon.png" width="32" height="32" alt=""> Slayer Suite</h1>
+<h1 align="center"><img src="icon.png" width="29" height="27" alt=""> Slayer Suite</h1>
 
 <p align="center">The whole slayer loop in one RuneLite plugin. One card, one panel, one alert at a time.</p>
 
@@ -171,7 +171,7 @@ Three hand-maintained files hold what the wiki does not state in a machine-reada
 - **Old School RuneScape Wiki** contributors, for every monster, location, requirement, drop rate, bank, master and fairy ring fact in the dataset (CC BY-NC-SA 3.0, see `DATA-ATTRIBUTION.md`).
 - **Shortest Path** by Skretzo, whose walkable-tile map and transport tables power the built-in routes, under the BSD 2-Clause License; see `THIRD-PARTY-NOTICES.md` and `tools/sync-route-data.sh`, which refreshes them from a pinned commit.
 - The slayer plugins this one grew out of using side by side: Slayer Task ETA, Slayer Sensei, Slayer Item Reminders, Slayer Scape Target, TaskJingle and AFKing Toolkit. None of their code or assets is included; the overlap notice names them so you can switch them off.
-- Skill icons and item sprites are the game's own, drawn at runtime through RuneLite's sprite and item managers; nothing of Jagex's is shipped in the jar. The sounds are synthesised by `tools/make-sounds.py`; the plugin icon is drawn by hand.
+- Skill icons and item sprites are the game's own, drawn at runtime through RuneLite's sprite and item managers. The plugin icon is the inventory sprite of the TzKal slayer helmet, taken from the Old School RuneScape Wiki; it is Jagex's artwork and the only piece of the game shipped in the jar. The sounds are synthesised by `tools/make-sounds.py`.
 
 Old School RuneScape and RuneScape are trademarks of Jagex Ltd. This project is not affiliated with Jagex or RuneLite.
 
