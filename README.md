@@ -1,4 +1,4 @@
-<h1 align="center"><img src="icon.png" width="29" height="27" alt=""> Slayer Suite</h1>
+<h1 align="center"><img src="icon.png" width="37" height="35" alt=""> Slayer Suite</h1>
 
 <p align="center">The whole slayer loop in one RuneLite plugin. One card, one panel, one alert at a time.</p>
 
