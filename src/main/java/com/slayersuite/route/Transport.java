@@ -27,7 +27,10 @@ public final class Transport
 	public final Set<Quest> quests;
 	public final List<VarCheck> varbits;
 	public final List<VarCheck> varplayers;
-	/** Needs something carried that the plugin does not track yet; left out of routes. */
+	/**
+	 * Left out of routes. The row needs something carried, which the plugin does not track, or
+	 * holds a requirement its reader could not check.
+	 */
 	public final boolean needsItems;
 	public final Kind kind;
 
@@ -40,6 +43,15 @@ public final class Transport
 		public boolean network()
 		{
 			return this == SPIRIT_TREE || this == FAIRY_RING || this == GLIDER || this == MUSHTREE || this == QUETZAL;
+		}
+
+		/**
+		 * Tiles within which a boarding row and a landing row of a network's table are one stop.
+		 * The radii are upstream's, from its transport-types.tsv.
+		 */
+		public int sameStop()
+		{
+			return this == FAIRY_RING || this == GLIDER ? 6 : 5;
 		}
 
 		/** Ticks a ride takes when the table leaves it blank. */
@@ -102,6 +114,25 @@ public final class Transport
 			skills, quests, varbits, varplayers, from.needsItems || to.needsItems, from.kind);
 	}
 
+	/** The same transport, left out of routes. */
+	Transport closed()
+	{
+		return needsItems ? this : new Transport(origin, destination, action, name, objectId, duration, display,
+			skills, quests, varbits, varplayers, true, kind);
+	}
+
+	/**
+	 * This stop with the requirements of a row that lands on it. The planner boards and arrives at
+	 * the same stop, so the stop takes both rows' requirements. A stop without a name takes the
+	 * landing's.
+	 */
+	Transport landing(Transport row)
+	{
+		Transport both = ride(this, row);
+		return new Transport(origin, destination, action, name, objectId, duration, display.isEmpty() ? row.display : display,
+			both.skills, both.quests, both.varbits, both.varplayers, both.needsItems, kind);
+	}
+
 	/** "Climb-down Trapdoor", or just the action when the object has no name; a ride names where it goes: "Fairy ring to CKS". */
 	public String label()
 	{
@@ -128,7 +159,7 @@ public final class Transport
 		return label() + " " + originPoint() + " -> " + destinationPoint();
 	}
 
-	/** A condition on a varbit or varplayer value: {@code id op value} with op one of = > < &; @ (a cooldown) always holds. */
+	/** A condition on a varbit or varplayer value: {@code id op value} with op one of = > < &. Any other op never holds. */
 	public static final class VarCheck
 	{
 		public final int id;
@@ -155,7 +186,7 @@ public final class Transport
 				case '&':
 					return (current & value) != 0;
 				default:
-					return true;
+					return false;
 			}
 		}
 	}

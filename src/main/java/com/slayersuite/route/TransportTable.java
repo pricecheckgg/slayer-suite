@@ -7,13 +7,18 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.runelite.api.Quest;
 import net.runelite.api.Skill;
 
@@ -21,10 +26,30 @@ import net.runelite.api.Skill;
  * The transports of the game, read from the Shortest Path project's tables (BSD 2-Clause, see
  * THIRD-PARTY-NOTICES.md) by column name: Origin, Destination, "menuOption menuTarget objectID",
  * Skills ("70 Agility"), Items, Quests, Varbits and VarPlayers ("id=value;id>value"), Duration.
+ *
+ * Requirements fail closed. A row is kept but left out of routes when it asks for something
+ * carried, coins aside, and when the reader cannot check all of it: a value in a column it does
+ * not know, a skill or quest the client does not name, a condition it cannot read. A longer route
+ * is better than one through a transport you cannot use.
  */
 public final class TransportTable
 {
 	private static final String DIR = "/com/slayersuite/route/transports/";
+	private static final String OPTION = "menuOption menuTarget objectID";
+	/** The columns the reader knows. A value in any other column closes its row. */
+	private static final Set<String> COLUMNS = new HashSet<>(Arrays.asList(
+		"Origin", "Destination", OPTION, "Skills", "Items", "Quests", "Varbits", "VarPlayers", "Duration", "Display info"));
+	private static final Pattern VAR = Pattern.compile("(\\d+)([=<>&])(-?\\d+)");
+	private static final Map<String, Quest> QUESTS = new HashMap<>();
+	private static final int NO_TILE = Integer.MIN_VALUE;
+
+	static
+	{
+		for (Quest q : Quest.values())
+		{
+			QUESTS.put(q.getName(), q);
+		}
+	}
 
 	private final Map<Integer, List<Transport>> byOrigin;
 	private final List<Transport> all;
@@ -56,21 +81,41 @@ public final class TransportTable
 	/** Reads every bundled table: objects, shortcuts, and the rides between the stops of each network. */
 	public static TransportTable load()
 	{
+		return load(null);
+	}
+
+	/** As above; every row the reader could not check is described in {@code doubts}, when given. */
+	static TransportTable load(List<String> doubts)
+	{
 		List<Transport> all = new ArrayList<>(80000);
-		all.addAll(parse(resource("transports.tsv"), Transport.Kind.OBJECT));
-		all.addAll(parse(resource("extra-transports.tsv"), Transport.Kind.OBJECT));
-		all.addAll(parse(resource("agility_shortcuts.tsv"), Transport.Kind.SHORTCUT));
-		all.addAll(parse(resource("boats.tsv"), Transport.Kind.BOAT));
-		all.addAll(parse(resource("ships.tsv"), Transport.Kind.SHIP));
-		all.addAll(parse(resource("charter_ships.tsv"), Transport.Kind.CHARTER));
-		all.addAll(parse(resource("teleportation_portals.tsv"), Transport.Kind.PORTAL));
-		all.addAll(parse(resource("teleportation_levers.tsv"), Transport.Kind.LEVER));
-		all.addAll(parse(resource("spirit_trees.tsv"), Transport.Kind.SPIRIT_TREE));
-		all.addAll(withFairyCodes(parse(resource("fairy_rings.tsv"), Transport.Kind.FAIRY_RING)));
-		all.addAll(parse(resource("gnome_gliders.tsv"), Transport.Kind.GLIDER));
-		all.addAll(parse(resource("magic_mushtrees.tsv"), Transport.Kind.MUSHTREE));
-		all.addAll(parse(resource("quetzals.tsv"), Transport.Kind.QUETZAL));
+		all.addAll(table("transports.tsv", Transport.Kind.OBJECT, doubts));
+		all.addAll(table("extra-transports.tsv", Transport.Kind.OBJECT, doubts));
+		all.addAll(table("agility_shortcuts.tsv", Transport.Kind.SHORTCUT, doubts));
+		all.addAll(table("boats.tsv", Transport.Kind.BOAT, doubts));
+		all.addAll(table("ships.tsv", Transport.Kind.SHIP, doubts));
+		all.addAll(table("charter_ships.tsv", Transport.Kind.CHARTER, doubts));
+		all.addAll(table("teleportation_portals.tsv", Transport.Kind.PORTAL, doubts));
+		all.addAll(table("teleportation_levers.tsv", Transport.Kind.LEVER, doubts));
+		all.addAll(table("spirit_trees.tsv", Transport.Kind.SPIRIT_TREE, doubts));
+		all.addAll(withFairyCodes(table("fairy_rings.tsv", Transport.Kind.FAIRY_RING, doubts)));
+		all.addAll(table("gnome_gliders.tsv", Transport.Kind.GLIDER, doubts));
+		all.addAll(table("magic_mushtrees.tsv", Transport.Kind.MUSHTREE, doubts));
+		all.addAll(table("quetzals.tsv", Transport.Kind.QUETZAL, doubts));
 		return new TransportTable(all);
+	}
+
+	private static List<Transport> table(String name, Transport.Kind kind, List<String> doubts)
+	{
+		List<String> found = doubts == null ? null : new ArrayList<>();
+		List<Transport> rows = parse(resource(DIR + name), kind, found);
+		if (found != null)
+		{
+			for (String doubt : found)
+			{
+				doubts.add(name + " " + doubt);
+			}
+		}
+		return rows;
 	}
 
 	/** A stop of a network sits here (a ring, a tree, a glider pad), possibly on a solid tile. */
@@ -81,14 +126,14 @@ public final class TransportTable
 
 	private static final String FAIRY_CODES = "/com/slayersuite/data/fairy-codes.tsv";
 
-	/** Fairy ring stops get their code (CKS, BKP...) as display, from the wiki's code table matched by tile; a ride then reads "Fairy ring to CKS". */
+	/**
+	 * Fairy ring stops get their code (CKS, BKP...) as display, from the wiki's code table matched
+	 * by tile; a ride then reads "Fairy ring to CKS". A ring the wiki's table does not list keeps the
+	 * code its landing row gives.
+	 */
 	static List<Transport> withFairyCodes(List<Transport> rings)
 	{
 		Map<Integer, String> codes = fairyCodes();
-		if (codes.isEmpty())
-		{
-			return rings;
-		}
 		List<Transport> out = new ArrayList<>(rings.size());
 		for (Transport t : rings)
 		{
@@ -101,6 +146,10 @@ public final class TransportTable
 					code = e.getValue();
 					break;
 				}
+			}
+			if (code == null && t.display.matches("[A-D] [IJKL] [PQRS]"))
+			{
+				code = t.display.replace(" ", "");
 			}
 			out.add(code == null ? t : new Transport(t.origin, t.destination, t.action, t.name, t.objectId, t.duration, code,
 				t.skills, t.quests, t.varbits, t.varplayers, t.needsItems, t.kind));
@@ -175,12 +224,12 @@ public final class TransportTable
 		return out;
 	}
 
-	private static InputStream resource(String name)
+	private static InputStream resource(String path)
 	{
-		InputStream in = TransportTable.class.getResourceAsStream(DIR + name);
+		InputStream in = TransportTable.class.getResourceAsStream(path);
 		if (in == null)
 		{
-			throw new IllegalStateException("missing " + DIR + name);
+			throw new IllegalStateException("missing " + path);
 		}
 		return in;
 	}
@@ -238,8 +287,19 @@ public final class TransportTable
 
 	static List<Transport> parse(InputStream source, Transport.Kind kind)
 	{
+		return parse(source, kind, null);
+	}
+
+	/**
+	 * One table. In a network's table a row with only an origin is a stop, and a row with only a
+	 * destination says what landing there takes; it is folded into the stops beside it. Every row
+	 * the reader could not check is described in {@code doubts}, when given.
+	 */
+	static List<Transport> parse(InputStream source, Transport.Kind kind, List<String> doubts)
+	{
 		boolean network = kind.network();
 		List<Transport> out = new ArrayList<>();
+		List<Transport> landings = new ArrayList<>();
 		try (BufferedReader in = new BufferedReader(new InputStreamReader(source, StandardCharsets.UTF_8)))
 		{
 			String header = in.readLine();
@@ -249,11 +309,16 @@ public final class TransportTable
 			}
 			String[] names = header.replaceFirst("^#\\s*", "").split("\t");
 			Map<String, Integer> col = new HashMap<>();
+			List<Integer> unknown = new ArrayList<>();
 			for (int i = 0; i < names.length; i++)
 			{
-				col.put(names[i].trim(), i);
+				names[i] = names[i].trim();
+				if (!COLUMNS.contains(names[i]) || col.putIfAbsent(names[i], i) != null)
+				{
+					unknown.add(i);
+				}
 			}
-			for (String key : new String[]{"Origin", "Destination", "menuOption menuTarget objectID"})
+			for (String key : new String[]{"Origin", "Destination", OPTION})
 			{
 				if (!col.containsKey(key))
 				{
@@ -262,11 +327,14 @@ public final class TransportTable
 			}
 			String line;
 			String heading = "";
+			int number = 1;
 			while ((line = in.readLine()) != null)
 			{
+				number++;
 				if (line.startsWith("#"))
 				{
-					heading = line.substring(1).trim();
+					// the first cell names what follows; upstream keeps notes in the cells after it
+					heading = line.substring(1).split("\t", 2)[0].trim();
 					continue;
 				}
 				if (line.isEmpty())
@@ -274,18 +342,40 @@ public final class TransportTable
 					continue;
 				}
 				String[] f = line.split("\t", -1);
-				int origin = point(cell(f, col, "Origin"));
-				int destination = point(cell(f, col, "Destination"));
-				if (origin == Integer.MIN_VALUE || (destination == Integer.MIN_VALUE && !network))
+				String from = cell(f, col, "Origin").trim();
+				String to = cell(f, col, "Destination").trim();
+				int origin = point(from);
+				int destination = point(to);
+				if ((origin == NO_TILE && !from.isEmpty()) || (destination == NO_TILE && !to.isEmpty()))
+				{
+					note(doubts, number, "a tile that is not x y plane, row not loaded");
+					continue;
+				}
+				if (origin == NO_TILE && destination == NO_TILE)
 				{
 					continue;
 				}
-				if (network)
+				boolean landing = network && origin == NO_TILE;
+				if (landing)
+				{
+					origin = destination;
+				}
+				else if (network && destination == NO_TILE)
 				{
 					// a stop: its destination is filled in when the rides are made
 					destination = origin;
 				}
-				String option = cell(f, col, "menuOption menuTarget objectID").trim();
+				else if (network)
+				{
+					// a ride of its own inside a network's table: the planner has no place for one
+					note(doubts, number, "a stop with its own destination, row not loaded");
+					continue;
+				}
+				else if (origin == NO_TILE || destination == NO_TILE)
+				{
+					continue;
+				}
+				String option = cell(f, col, OPTION).trim();
 				String[] tok = option.isEmpty() ? new String[0] : option.split(" +");
 				int objectId = -1;
 				int nameEnd = tok.length;
@@ -296,7 +386,6 @@ public final class TransportTable
 				}
 				String action = tok.length == 0 ? "Use" : tok[0];
 				String name = nameEnd > 1 ? String.join(" ", java.util.Arrays.copyOfRange(tok, 1, nameEnd)) : "";
-				String items = cell(f, col, "Items").trim();
 				int duration = kind.defaultDuration();
 				try
 				{
@@ -308,20 +397,73 @@ public final class TransportTable
 					// a blank or odd duration counts as the kind's usual one
 				}
 				String display = cell(f, col, "Display info").trim();
-				if (display.isEmpty() && network)
+				if (display.isEmpty() && network && !landing && kind != Transport.Kind.FAIRY_RING)
 				{
+					// a ring is named by its code, which its landing row gives; the ring table's headings are notes
 					display = heading;
 				}
-				out.add(new Transport(origin, destination, action, name, objectId, duration, display,
-					skills(cell(f, col, "Skills")), quests(cell(f, col, "Quests")), vars(cell(f, col, "Varbits")), vars(cell(f, col, "VarPlayers")),
-					needsItems(items), kind));
+				Map<Skill, Integer> skills = skills(cell(f, col, "Skills"));
+				Set<Quest> quests = quests(cell(f, col, "Quests"));
+				List<Transport.VarCheck> varbits = vars(cell(f, col, "Varbits"));
+				List<Transport.VarCheck> varplayers = vars(cell(f, col, "VarPlayers"));
+				String doubt = skills == null ? "Skills" : quests == null ? "Quests" : varbits == null ? "Varbits"
+					: varplayers == null ? "VarPlayers" : strange(f, names, unknown);
+				if (doubt != null)
+				{
+					note(doubts, number, doubt + " not understood, row left out of routes");
+				}
+				Transport t = new Transport(origin, destination, action, name, objectId, duration, display,
+					skills == null ? Collections.emptyMap() : skills, quests == null ? Collections.emptySet() : quests,
+					varbits == null ? Collections.emptyList() : varbits, varplayers == null ? Collections.emptyList() : varplayers,
+					doubt != null || needsItems(cell(f, col, "Items")), kind);
+				(landing ? landings : out).add(t);
 			}
 		}
 		catch (IOException e)
 		{
 			throw new UncheckedIOException(e);
 		}
+		return network ? withLandings(out, landings, kind, doubts) : out;
+	}
+
+	/**
+	 * Every stop with what landing on it takes. Upstream rides from each boarding row to each
+	 * landing row further than a few tiles away, so the landing rows within that radius are the
+	 * stop's own. A stop nothing lands on could only be boarded; the planner cannot tell boarding
+	 * from arriving, so it is left out of routes.
+	 */
+	private static List<Transport> withLandings(List<Transport> stops, List<Transport> landings, Transport.Kind kind, List<String> doubts)
+	{
+		List<Transport> out = new ArrayList<>(stops.size());
+		for (Transport stop : stops)
+		{
+			Transport whole = null;
+			for (Transport row : landings)
+			{
+				if (Packed.chebyshev(stop.origin, row.origin) <= kind.sameStop())
+				{
+					whole = (whole == null ? stop : whole).landing(row);
+				}
+			}
+			if (whole == null)
+			{
+				if (doubts != null)
+				{
+					doubts.add("stop at " + Packed.x(stop.origin) + " " + Packed.y(stop.origin) + " " + Packed.plane(stop.origin) + ": no landing row beside it, left out of routes");
+				}
+				whole = stop.closed();
+			}
+			out.add(whole);
+		}
 		return out;
+	}
+
+	private static void note(List<String> doubts, int number, String what)
+	{
+		if (doubts != null)
+		{
+			doubts.add("line " + number + ": " + what);
+		}
 	}
 
 	private static String cell(String[] f, Map<String, Integer> col, String name)
@@ -330,13 +472,33 @@ public final class TransportTable
 		return i == null || i >= f.length ? "" : f[i];
 	}
 
-	/** "x y plane" to a packed tile; MIN_VALUE when blank or malformed. */
+	/** The name of a column the reader does not know in which the row holds a value, or null. */
+	private static String strange(String[] f, String[] names, List<Integer> unknown)
+	{
+		for (int i : unknown)
+		{
+			if (i < f.length && !f[i].trim().isEmpty())
+			{
+				return "column '" + names[i] + "'";
+			}
+		}
+		for (int i = names.length; i < f.length; i++)
+		{
+			if (!f[i].trim().isEmpty())
+			{
+				return "a cell past the last column";
+			}
+		}
+		return null;
+	}
+
+	/** "x y plane" to a packed tile; NO_TILE when blank or malformed. */
 	private static int point(String s)
 	{
 		String[] p = s.trim().split(" +");
 		if (p.length != 3)
 		{
-			return Integer.MIN_VALUE;
+			return NO_TILE;
 		}
 		try
 		{
@@ -344,10 +506,15 @@ public final class TransportTable
 		}
 		catch (NumberFormatException e)
 		{
-			return Integer.MIN_VALUE;
+			return NO_TILE;
 		}
 	}
 
+	/**
+	 * "70 Agility;50 Strength" to levels by skill. Null when a part is anything else: a total
+	 * level, a combat level, quest points or music tracks, which the route service does not read,
+	 * or a skill the client does not name.
+	 */
 	private static Map<Skill, Integer> skills(String s)
 	{
 		if (s == null || s.trim().isEmpty())
@@ -357,10 +524,22 @@ public final class TransportTable
 		Map<Skill, Integer> out = new EnumMap<>(Skill.class);
 		for (String part : s.split(";"))
 		{
+			if (part.trim().isEmpty())
+			{
+				continue;
+			}
 			String[] p = part.trim().split(" +");
 			if (p.length != 2)
 			{
-				continue;
+				return null;
+			}
+			Skill skill = null;
+			for (Skill sk : Skill.values())
+			{
+				if (sk.getName().equalsIgnoreCase(p[1]))
+				{
+					skill = sk;
+				}
 			}
 			int level;
 			try
@@ -369,20 +548,18 @@ public final class TransportTable
 			}
 			catch (NumberFormatException e)
 			{
-				continue;
+				return null;
 			}
-			for (Skill sk : Skill.values())
+			if (skill == null || level < 0)
 			{
-				if (sk.getName().equalsIgnoreCase(p[1]))
-				{
-					out.put(sk, Math.max(level, out.getOrDefault(sk, 0)));
-				}
+				return null;
 			}
-			// total level, combat level and quest points are not checked and count as met
+			out.merge(skill, level, Math::max);
 		}
 		return out.isEmpty() ? Collections.emptyMap() : out;
 	}
 
+	/** "Dragon Slayer I;Recipe for Disaster" to quests. Null when a name is not a quest the client knows. */
 	private static Set<Quest> quests(String s)
 	{
 		if (s == null || s.trim().isEmpty())
@@ -393,18 +570,24 @@ public final class TransportTable
 		for (String part : s.split(";"))
 		{
 			String want = part.trim();
-			for (Quest q : Quest.values())
+			if (want.isEmpty())
 			{
-				if (q.getName().equals(want))
-				{
-					out.add(q);
-					break;
-				}
+				continue;
 			}
+			Quest quest = QUESTS.get(want);
+			if (quest == null)
+			{
+				return null;
+			}
+			out.add(quest);
 		}
 		return out.isEmpty() ? Collections.emptySet() : out;
 	}
 
+	/**
+	 * "4070=0;10032>0;4560&2" to conditions. Null when a part is anything but a number, one of
+	 * = > < &, and a number: upstream's @ (minutes since a cooldown began) is not checked here.
+	 */
 	private static List<Transport.VarCheck> vars(String s)
 	{
 		if (s == null || s.trim().isEmpty())
@@ -415,57 +598,71 @@ public final class TransportTable
 		for (String part : s.split(";"))
 		{
 			String r = part.trim();
-			int at = -1;
-			for (int i = 0; i < r.length(); i++)
-			{
-				if ("=><&@".indexOf(r.charAt(i)) >= 0)
-				{
-					at = i;
-					break;
-				}
-			}
-			if (at <= 0 || at >= r.length() - 1)
+			if (r.isEmpty())
 			{
 				continue;
 			}
+			Matcher m = VAR.matcher(r);
+			if (!m.matches())
+			{
+				return null;
+			}
 			try
 			{
-				out.add(new Transport.VarCheck(Integer.parseInt(r.substring(0, at)), r.charAt(at), Integer.parseInt(r.substring(at + 1))));
+				out.add(new Transport.VarCheck(Integer.parseInt(m.group(1)), m.group(2).charAt(0), Integer.parseInt(m.group(3))));
 			}
-			catch (NumberFormatException ignored)
+			catch (NumberFormatException e)
 			{
-				// a malformed condition is skipped rather than blocking the row
+				return null;
 			}
 		}
 		return out.isEmpty() ? Collections.emptyList() : out;
 	}
 
 	/**
-	 * True when the row asks for an item the plugin cannot see. A quantity of zero asks for
-	 * nothing, and coins are assumed carried.
+	 * True when the row asks for something carried. The plugin does not see what you carry, so
+	 * every such row is left out of routes, with one exception: coins are assumed carried. A
+	 * quantity of zero means the item must not be carried (no cape into Castle Wars), and an
+	 * UNLOCK_ name is account state the tables keep with the items; neither can be checked.
 	 */
 	private static boolean needsItems(String items)
 	{
-		if (items.isEmpty())
+		if (items.trim().isEmpty())
 		{
 			return false;
 		}
-		for (String and : items.replace(" ", "").split("&"))
+		boolean asked = false;
+		for (String and : items.replace(" ", "").toUpperCase(Locale.ROOT).split("&"))
 		{
-			boolean satisfied = false;
+			if (and.isEmpty())
+			{
+				// upstream also writes && for &
+				continue;
+			}
+			asked = true;
+			boolean coins = false;
 			for (String or : and.split("\\|"))
 			{
-				String[] p = or.split("=");
-				if (p.length == 2 && ("0".equals(p[1]) || "COINS".equals(p[0])))
-				{
-					satisfied = true;
-				}
+				String[] p = or.split("=", -1);
+				coins |= p.length == 2 && "COINS".equals(p[0]) && positive(p[1]);
 			}
-			if (!satisfied)
+			if (!coins)
 			{
 				return true;
 			}
 		}
-		return false;
+		return !asked;
+	}
+
+	private static boolean positive(String number)
+	{
+		try
+		{
+			return Integer.parseInt(number) > 0;
+		}
+		catch (NumberFormatException e)
+		{
+			return false;
+		}
 	}
 }
