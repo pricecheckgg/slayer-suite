@@ -79,7 +79,15 @@ public class AlertEngine
 	private static final long DAMAGE_WINDOW_MS = 15_000L;
 	private static final long TREND_REPEAT_MS = 8_000L;
 
+	/** What the plugin's own chat lines start with once the colour tags are gone. */
+	static final String OWN_LINE = "slayer suite:";
+
 	private final Map<AlertKind, Alert> active = new EnumMap<>(AlertKind.class);
+	/**
+	 * True while an alert is being handed out. The client posts the plugin's own chat line and notification back as
+	 * events before the call returns, so anything that arrives in that time is the alert's own echo.
+	 */
+	private boolean delivering;
 	private final Map<Skill, Integer> peakBoost = new EnumMap<>(Skill.class);
 	private final Map<Skill, Integer> realLevels = new EnumMap<>(Skill.class);
 
@@ -249,7 +257,7 @@ public class AlertEngine
 
 	private void raise(AlertKind kind, String message, Severity severity, boolean notify)
 	{
-		if (!config.alertsEnabled() || paused)
+		if (!config.alertsEnabled() || paused || delivering)
 		{
 			return;
 		}
@@ -283,6 +291,23 @@ public class AlertEngine
 	}
 
 	private void deliver(Alert alert, boolean notify)
+	{
+		if (delivering)
+		{
+			return;
+		}
+		delivering = true;
+		try
+		{
+			announce(alert, notify);
+		}
+		finally
+		{
+			delivering = false;
+		}
+	}
+
+	private void announce(Alert alert, boolean notify)
 	{
 		if (notify)
 		{
@@ -677,7 +702,7 @@ public class AlertEngine
 	@Subscribe
 	public void onChatMessage(ChatMessage e)
 	{
-		if (!config.alertCannon() || !mode.get().active())
+		if (delivering || !config.alertCannon() || !mode.get().active())
 		{
 			return;
 		}
@@ -685,29 +710,44 @@ public class AlertEngine
 		{
 			return;
 		}
-		String msg = e.getMessage() == null ? "" : e.getMessage().replaceAll("<[^>]*>", "").toLowerCase(Locale.ROOT);
-		if (!msg.contains("cannon"))
+		String alert = cannonAlert(e.getMessage());
+		if (alert != null)
 		{
-			return;
+			raise(AlertKind.CANNON, alert);
+		}
+	}
+
+	/**
+	 * Which cannon alert a game line calls for, or null. The plugin's own chat lines carry the same words and the
+	 * client posts them back as chat events, so a line that starts with the plugin's name never counts: read as a
+	 * game line it would raise the alert again, print again, and so on until the game's thread died.
+	 */
+	static String cannonAlert(String raw)
+	{
+		String msg = raw == null ? "" : raw.replaceAll("<[^>]*>", "").trim().toLowerCase(Locale.ROOT);
+		if (msg.startsWith(OWN_LINE) || !msg.contains("cannon"))
+		{
+			return null;
 		}
 		if (msg.contains("out of ammo"))
 		{
-			raise(AlertKind.CANNON, "Cannon is out of ammo");
+			return "Cannon is out of ammo";
 		}
-		else if (msg.contains("broken"))
+		if (msg.contains("broken"))
 		{
-			raise(AlertKind.CANNON, "Cannon has broken");
+			return "Cannon has broken";
 		}
-		else if (msg.contains("decay"))
+		if (msg.contains("decay"))
 		{
-			raise(AlertKind.CANNON, "Cannon is about to decay");
+			return "Cannon is about to decay";
 		}
+		return null;
 	}
 
 	@Subscribe
 	public void onNotificationFired(NotificationFired e)
 	{
-		if (!config.alertAggression() || e.getMessage() == null || !mode.get().active())
+		if (delivering || !config.alertAggression() || e.getMessage() == null || !mode.get().active())
 		{
 			return;
 		}

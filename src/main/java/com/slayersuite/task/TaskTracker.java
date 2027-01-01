@@ -1176,6 +1176,11 @@ public class TaskTracker
 			return;
 		}
 		String plain = msg.replaceAll("<[^>]*>", "").trim();
+		if (plain.regionMatches(true, 0, "Slayer Suite:", 0, 13))
+		{
+			// the plugin's own lines come back as chat events too; they are never the game speaking
+			return;
+		}
 		Matcher mort = MORTIMER_TASKS.matcher(plain);
 		// "You've completed N Mortimer tasks; return to a Slayer master" is also printed when you check
 		// the task on a helmet or gem, so it never counts as a completion on its own
