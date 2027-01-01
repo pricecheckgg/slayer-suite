@@ -127,9 +127,11 @@ public class TaskTracker
 	private long lastKillAt;
 	@Getter
 	private long lastSuperiorAt;
-	/** The superior standing now, from its spawn until it dies or leaves; null otherwise. */
+	/** Your superior standing now, from its spawn until it dies or leaves; null otherwise. Another player's is never it. */
 	@Getter
 	private NPC superior;
+	/** Tells your superior from another player's: by the game's chat line, which only you get for yours. */
+	private final SuperiorWatch<NPC> superiorWatch = new SuperiorWatch<>();
 	@Getter
 	private String superiorName;
 	@Getter
@@ -353,6 +355,7 @@ public class TaskTracker
 		superiorEngaged = false;
 		superiorTestUntil = 0;
 		lastSuperiorAt = 0;
+		superiorWatch.clear();
 		slayerPoints = 0;
 		taskStreak = 0;
 		storageUnlocked = false;
@@ -394,6 +397,7 @@ public class TaskTracker
 			superior = null;
 			superiorEngaged = false;
 			superiorTestUntil = 0;
+			superiorWatch.clear();
 		}
 		if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING)
 		{
@@ -1185,7 +1189,7 @@ public class TaskTracker
 		return dataset.locationFor(record, regions == null ? new int[0] : regions, wv == null ? -1 : wv.getPlane());
 	}
 
-	/** One SuperiorSpawned per superior, whether the chat line or the spawn itself is seen first. */
+	/** One SuperiorSpawned per superior of yours: raised by the game's chat line, never by a spawn alone. */
 	private void superiorSeen()
 	{
 		long now = System.currentTimeMillis();
@@ -1214,15 +1218,37 @@ public class TaskTracker
 		{
 			if (sup != null && sup.equalsIgnoreCase(name))
 			{
-				superior = e.getNpc();
-				superiorName = name;
-				superiorSpawnAt = System.currentTimeMillis();
-				superiorEngaged = false;
-				superiorTestUntil = 0;
-				superiorSeen();
+				// in a shared spot most superiors are another player's: the game's line decides
+				long now = System.currentTimeMillis();
+				if (superiorWatch.spawned(e.getNpc(), now, tilesFromMe(e.getNpc())))
+				{
+					standSuperior(e.getNpc(), now);
+				}
 				return;
 			}
 		}
+	}
+
+	/** Your superior is this one: the outline, the arrow and the reminders follow it. */
+	private void standSuperior(NPC npc, long now)
+	{
+		net.runelite.api.NPCComposition comp = npc.getTransformedComposition();
+		String name = comp == null ? npc.getName() : comp.getName();
+		superior = npc;
+		superiorName = name == null ? "Superior" : name;
+		superiorSpawnAt = now;
+		superiorEngaged = false;
+		superiorTestUntil = 0;
+	}
+
+	private int tilesFromMe(NPC npc)
+	{
+		net.runelite.api.Player me = client.getLocalPlayer();
+		if (me == null || npc == null || me.getWorldLocation() == null || npc.getWorldLocation() == null)
+		{
+			return Integer.MAX_VALUE;
+		}
+		return me.getWorldLocation().distanceTo(npc.getWorldLocation());
 	}
 
 	/**
@@ -1264,6 +1290,7 @@ public class TaskTracker
 	@Subscribe
 	public void onNpcDespawned(NpcDespawned e)
 	{
+		superiorWatch.gone(e.getNpc());
 		if (superior != null && e.getNpc() == superior)
 		{
 			boolean dead = superior.isDead() || superior.getHealthRatio() == 0;
@@ -1354,6 +1381,12 @@ public class TaskTracker
 		}
 		if (plain.startsWith(SUPERIOR_MESSAGE))
 		{
+			long now = System.currentTimeMillis();
+			NPC mine = superiorWatch.said(now);
+			if (mine != null)
+			{
+				standSuperior(mine, now);
+			}
 			superiorSeen();
 		}
 		else if (!mortimerLine && TASK_COMPLETE.matcher(plain).find())
