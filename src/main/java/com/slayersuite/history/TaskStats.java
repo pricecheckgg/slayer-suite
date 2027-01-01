@@ -44,6 +44,8 @@ public class TaskStats
 	private java.util.Map<String, Long> monsterKills = new java.util.LinkedHashMap<>();
 	/** Set when the stored record could not be read: nothing is saved over it. */
 	private transient boolean unreadable;
+	/** The RuneScape profile these stats were read for. They are saved there and nowhere else; null when there was none. */
+	private transient String profile;
 
 	public static class SpotStats
 	{
@@ -191,6 +193,7 @@ public class TaskStats
 		c.plainKph = plainKph;
 		c.superiors = superiors;
 		c.unreadable = unreadable;
+		c.profile = profile;
 		c.monsterKills = monsterKills == null ? new java.util.LinkedHashMap<>() : new java.util.LinkedHashMap<>(monsterKills);
 		c.drops = new java.util.LinkedHashMap<>();
 		if (drops != null)

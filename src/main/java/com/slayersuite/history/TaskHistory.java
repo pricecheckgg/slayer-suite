@@ -60,6 +60,7 @@ import net.runelite.api.events.StatChanged;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.NpcLootReceived;
+import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
 
@@ -429,15 +430,57 @@ public class TaskHistory
 		this.trip = trip;
 	}
 
+	/** The plugin starts or stops: nothing is carried over. Flush first when what was measured should be kept. */
 	public void reset()
+	{
+		forgetAccount();
+		login.reset();
+	}
+
+	/**
+	 * Drops everything held for an account: the task's stats, the session and assignment totals, the
+	 * ledger, drops on the floor, levels, the points summary. Nothing is saved here. What an account
+	 * measured is saved when it leaves the game, and each value goes to the profile it was read for.
+	 */
+	private void forgetAccount()
 	{
 		current = null;
 		advice = null;
 		sessionKills = sessionActiveMs = sessionXp = sessionGp = 0;
-		lastKillAt = 0;
+		assignmentKills = assignmentXp = assignmentGp = assignmentMs = assignmentIdleMs = assignmentAwayMs = 0;
+		clearLoot();
+		dropLedger();
+		levels.clear();
+		slayerXp = -1;
 		lastSlayerXp = -1;
+		inventory = new HashMap<>();
+		pending.clear();
+		floorValue = 0;
+		floorSoonestAt = 0;
+		floorSoonestValue = 0;
+		lastKillAt = 0;
+		lastKillCountedAt = 0;
 		dirty = false;
-		login.reset();
+		lastReport = "";
+		pointsSummary = null;
+		lastMasterId = -1;
+		// the summary is made again on the second tick, once the tracker has read the new account's points
+		pointsTick = -1;
+	}
+
+	/**
+	 * Saves what was measured since the last save and changes nothing in memory. The task's stats and
+	 * its assignment go to the profile they were read for, and so does the ledger, whichever profile is
+	 * in use by now. Safe from the Swing thread, so the plugin can call it as it stops or the client closes.
+	 */
+	public void flush()
+	{
+		if (current != null && dirty)
+		{
+			save(snapshot());
+			writeAssignment();
+		}
+		saveLedger();
 	}
 
 	// ---------------------------------------------------------------- persistence
@@ -462,6 +505,7 @@ public class TaskHistory
 				if (s != null)
 				{
 					s.setKey(key);
+					s.setProfile(profile);
 					mergeEmptyBracketSpots(s);
 					return s;
 				}
@@ -472,17 +516,20 @@ public class TaskHistory
 			log.warn("Slayer Suite: history for {} could not be read; it is left as it is", key, e);
 			TaskStats broken = new TaskStats();
 			broken.setKey(key);
+			broken.setProfile(profile);
 			broken.setUnreadable(true);
 			return broken;
 		}
 		TaskStats s = new TaskStats();
 		s.setKey(key);
+		s.setProfile(profile);
 		return s;
 	}
 
+	/** Stores a task's stats under the profile they were read for, never under the one in use now. */
 	private void save(TaskStats stats)
 	{
-		String profile = store.profile();
+		String profile = stats == null ? null : stats.getProfile();
 		if (stats == null || stats.getKey() == null || stats.isUnreadable() || profile == null)
 		{
 			return;
@@ -641,6 +688,8 @@ public class TaskHistory
 
 	private static class Ledger
 	{
+		/** The RuneScape profile this ledger was read for. It is saved there and nowhere else. Not stored. */
+		transient String profile;
 		long kills;
 		long activeMs;
 		long lootValue;
@@ -959,9 +1008,14 @@ public class TaskHistory
 
 	private synchronized Ledger ledger()
 	{
+		String profile = store.profile();
+		if (ledger != null && !ledger.profile.equals(profile))
+		{
+			// read for another account, which was saved when it left the game: never this account's
+			ledger = null;
+		}
 		if (ledger == null)
 		{
-			String profile = store.profile();
 			if (profile == null)
 			{
 				// no account yet (login screen): hand out a scratch ledger and never cache or save it,
@@ -1020,20 +1074,26 @@ public class TaskHistory
 			{
 				// start fresh
 			}
+			ledger.profile = profile;
 		}
 		return ledger;
 	}
 
+	private synchronized void dropLedger()
+	{
+		ledger = null;
+	}
+
+	/** Stores the ledger under the profile it was read for, never under the one in use now. */
 	private synchronized void saveLedger()
 	{
-		String profile = store.profile();
-		if (ledger == null || profile == null)
+		if (ledger == null)
 		{
 			return;
 		}
 		try
 		{
-			store.set(profile, LEDGER_KEY, gson.toJson(ledger));
+			store.set(ledger.profile, LEDGER_KEY, gson.toJson(ledger));
 		}
 		catch (RuntimeException ignored)
 		{
@@ -1320,13 +1380,21 @@ public class TaskHistory
 
 	private void saveAssignment()
 	{
-		String profile = store.profile();
-		if (current == null || profile == null)
+		writeAssignment();
+		saveLedger();
+	}
+
+	/** Stores the assignment's totals beside the task's stats: under the profile those were read for. */
+	private void writeAssignment()
+	{
+		TaskStats c = current;
+		String profile = c == null ? null : c.getProfile();
+		if (profile == null)
 		{
 			return;
 		}
 		Assignment a = new Assignment();
-		a.key = current.getKey();
+		a.key = c.getKey();
 		a.kills = assignmentKills;
 		a.xp = assignmentXp;
 		a.gp = assignmentGp;
@@ -1363,7 +1431,6 @@ public class TaskHistory
 		{
 			// config unavailable
 		}
-		saveLedger();
 	}
 
 	/** Continue the assignment's totals after a relog when the saved ones belong to this task. */
@@ -1429,7 +1496,8 @@ public class TaskHistory
 		saveAssignment();
 	}
 
-	private void flushCurrent()
+	/** The task is over or replaced: its stats and assignment are saved and the session starts from nothing. */
+	void flushCurrent()
 	{
 		if (current == null)
 		{
@@ -1441,6 +1509,15 @@ public class TaskHistory
 		current = null;
 		sessionKills = sessionActiveMs = sessionXp = sessionGp = 0;
 		lastKillAt = 0;
+	}
+
+	/** Starts measuring a task: its stored stats and, when one is saved, the totals of its running assignment. */
+	void open(String profile, String key, String name)
+	{
+		current = load(profile, key);
+		current.setName(name);
+		restoreAssignment(profile, key);
+		dirty = true;
 	}
 
 	// ---------------------------------------------------------------- events
@@ -1460,13 +1537,8 @@ public class TaskHistory
 			return;
 		}
 		TaskRecord rec = tracker.getRecord();
-		String key = keyFor(e.getNewName(), rec);
-		String profile = store.profile();
-		current = load(profile, key);
-		current.setName(rec != null ? rec.title() : AlertEngine.pretty(e.getNewName()));
-		restoreAssignment(profile, key);
+		open(store.profile(), keyFor(e.getNewName(), rec), rec != null ? rec.title() : AlertEngine.pretty(e.getNewName()));
 		lastSlayerXp = client.getGameState() == GameState.LOGGED_IN ? client.getSkillExperience(Skill.SLAYER) : -1;
-		dirty = true;
 		tracker.setPriorKph(current.killsPerHour());
 		advice = computeAdvice(current);
 		if (config.historyChat() && client.getGameState() == GameState.LOGGED_IN)
@@ -2089,18 +2161,27 @@ public class TaskHistory
 		}
 		else if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING)
 		{
-			saveLedger();
-			ledger = null;
+			// The account is leaving the game: what it measured is saved now. The task and its totals stay
+			// in memory for when the same account comes back; another account clears them (below).
+			flush();
+			dropLedger();
 			levels.clear();
 			slayerXp = -1;
 			inventory = new HashMap<>();
 			pending.clear();
-			if (current != null && dirty)
-			{
-				save(snapshot());
-			}
 			lastKillAt = 0;
 		}
+	}
+
+	/**
+	 * Another account logged in, or this one moved to a world that keeps its own profile. Everything in
+	 * memory was read for the last profile and was saved when it left the game. None of it may be counted
+	 * on or saved for this one; the tracker names the task again and it is read afresh.
+	 */
+	@Subscribe
+	public void onRuneScapeProfileChanged(RuneScapeProfileChanged e)
+	{
+		forgetAccount();
 	}
 
 	@Subscribe

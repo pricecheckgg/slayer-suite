@@ -45,6 +45,7 @@ import net.runelite.api.gameval.VarbitID;
 import java.util.regex.Matcher;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.plugins.slayer.SlayerPluginService;
 
 /**
@@ -275,22 +276,77 @@ public class TaskTracker
 		}
 	}
 
+	/** The plugin starts or stops: nothing is carried over. */
 	public void reset()
 	{
+		forgetAccount();
+		login.reset();
+	}
+
+	/**
+	 * Forgets everything that belongs to an account: the task and what the chat said of it, points and
+	 * streak and a spend being matched, the Mortimer count, the last finish and the last master. Nothing
+	 * stored is touched. The next tick reads the task from the game again, as at a first login.
+	 */
+	private void forgetAccount()
+	{
+		gameTask = null;
+		fromGame = false;
+		fromChat = false;
+		chatName = null;
+		chatRemaining = 0;
+		chatInitial = 0;
+		chatSince = 0;
+		lastSlayerXp = -1;
+		nameTargets = Collections.emptyList();
+		countCandidates.clear();
+		varbitCandidates.clear();
+		countSearchDue = false;
+		countFromStandardVarp = false;
 		taskName = null;
 		taskLocation = null;
 		remaining = 0;
 		initial = 0;
 		record = null;
 		currentLocation = null;
+		taskSeenAt = 0;
 		killTimes.clear();
 		killsThisSession = 0;
 		lastKillAt = 0;
 		lastTargetContactAt = 0;
-		chatName = null;
-		fromChat = false;
-		nameTargets = Collections.emptyList();
-		login.reset();
+		priorKph = 0;
+		cachedRollChance = -1;
+		superior = null;
+		superiorName = null;
+		superiorSpawnAt = 0;
+		superiorEngaged = false;
+		superiorTestUntil = 0;
+		lastSuperiorAt = 0;
+		slayerPoints = 0;
+		taskStreak = 0;
+		storageUnlocked = false;
+		modifier = TaskModifier.NONE;
+		pointsAtTaskStart = -1;
+		pointsAtSessionStart = -1;
+		prevPoints = -1;
+		prevStreak = -1;
+		pendingSpend = 0;
+		lastDrop = 0;
+		pendingSpendAt = 0;
+		mortimerTasks = -1;
+		mortimerAt = 0;
+		lastPointsAwarded = 0;
+		lastPointsAwardedAt = 0;
+		completionMessageAt = 0;
+		lastCount = -1;
+		pendingFinishAt = 0;
+		pendingFinishName = null;
+		finishedName = null;
+		finishedAt = 0;
+		lastTaskName = null;
+		lastMasterId = -1;
+		lastMasterName = null;
+		lastMasterAt = 0;
 	}
 
 	public boolean hasTask()
@@ -321,6 +377,23 @@ public class TaskTracker
 			// the settle window runs from the first tick after a login or hop, so a slow first scene load
 			// does not use it up; a scene load later on leaves it alone
 			loggedInAt = 0;
+		}
+	}
+
+	/**
+	 * Another account logged in, or this one moved to a world that keeps its own profile. What is held
+	 * was read for the last one: its task, its points, its count of Mortimer tasks. Kept, it would be
+	 * taken for this account's and written into its history.
+	 */
+	@Subscribe
+	public void onRuneScapeProfileChanged(RuneScapeProfileChanged e)
+	{
+		String old = taskName;
+		forgetAccount();
+		if (old != null)
+		{
+			// the other parts hold the task too: the way to it, its alerts, what the trip measured
+			eventBus.post(new TaskChanged(old, null));
 		}
 	}
 
