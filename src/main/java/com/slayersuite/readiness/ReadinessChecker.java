@@ -72,6 +72,8 @@ public class ReadinessChecker
 
 	private final Map<Integer, String> nameCache = new HashMap<>();
 	private final Map<Integer, Boolean> edibleCache = new HashMap<>();
+	/** Whether each item name seen so far is worth remembering across sessions. */
+	private final Map<String, Boolean> worthRemembering = new HashMap<>();
 
 	private final Set<String> held = new HashSet<>();
 	private final Set<String> bankNames = new HashSet<>();
@@ -178,14 +180,14 @@ public class ReadinessChecker
 		boolean changed = false;
 		for (String n : bankNames)
 		{
-			if (matchesRelevant(n, rel) && remembered.add(n))
+			if (worthRemembering(n, rel) && remembered.add(n))
 			{
 				changed = true;
 			}
 		}
 		for (String n : held)
 		{
-			if (matchesRelevant(n, rel) && remembered.add(n))
+			if (worthRemembering(n, rel) && remembered.add(n))
 			{
 				changed = true;
 			}
@@ -204,15 +206,30 @@ public class ReadinessChecker
 		}
 	}
 
-	private static boolean matchesRelevant(String normalised, Set<String> rel)
+	/** The answer for a name never changes, and every deposit and withdrawal asks it again for the whole bank. */
+	private boolean worthRemembering(String normalised, Set<String> rel)
+	{
+		Boolean known = worthRemembering.get(normalised);
+		if (known == null)
+		{
+			known = matchesRelevant(normalised, rel);
+			worthRemembering.put(normalised, known);
+		}
+		return known;
+	}
+
+	/** True when the name is one of the relevant names, or starts with one followed by a space or an opening bracket. */
+	static boolean matchesRelevant(String normalised, Set<String> rel)
 	{
 		if (rel.contains(normalised))
 		{
 			return true;
 		}
-		for (String r : rel)
+		// the few starts of this name that end before a space or a bracket, not every relevant name against it
+		for (int i = 0; i < normalised.length(); i++)
 		{
-			if (normalised.startsWith(r + " ") || normalised.startsWith(r + "("))
+			char c = normalised.charAt(i);
+			if ((c == ' ' || c == '(') && rel.contains(normalised.substring(0, i)))
 			{
 				return true;
 			}
