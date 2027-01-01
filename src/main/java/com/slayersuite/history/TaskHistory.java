@@ -77,7 +77,7 @@ public class TaskHistory
 	private static final long SAVE_EVERY_MS = 60_000L;
 	private static final int ADVICE_MIN_KILLS = 20;
 
-	private final ConfigManager configManager;
+	private final ProfileStore store;
 	private final Gson gson;
 	private final Client client;
 	private final TaskTracker tracker;
@@ -409,8 +409,15 @@ public class TaskHistory
 	public TaskHistory(ConfigManager configManager, Gson gson, Client client, TaskTracker tracker, SlayerDataset dataset,
 		SlayerSuiteConfig config, ItemManager itemManager, AttackGuard guard, Provider<TripTracker> trip, EventBus eventBus, com.slayersuite.task.GameTaskTable table)
 	{
+		this(new ConfigStore(configManager), gson, client, tracker, dataset, config, itemManager, guard, trip, eventBus, table);
+	}
+
+	/** The same history over any store; the tests keep one in memory. */
+	TaskHistory(ProfileStore store, Gson gson, Client client, TaskTracker tracker, SlayerDataset dataset,
+		SlayerSuiteConfig config, ItemManager itemManager, AttackGuard guard, Provider<TripTracker> trip, EventBus eventBus, com.slayersuite.task.GameTaskTable table)
+	{
 		this.table = table;
-		this.configManager = configManager;
+		this.store = store;
 		this.gson = gson;
 		this.client = client;
 		this.tracker = tracker;
@@ -444,11 +451,11 @@ public class TaskHistory
 		return taskName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
 	}
 
-	private TaskStats load(String key)
+	private TaskStats load(String profile, String key)
 	{
 		try
 		{
-			String json = configManager.getRSProfileConfiguration(SlayerSuiteConfig.GROUP, PREFIX + key);
+			String json = store.get(profile, PREFIX + key);
 			if (json != null && !json.isEmpty())
 			{
 				TaskStats s = gson.fromJson(json, TaskStats.class);
@@ -475,13 +482,14 @@ public class TaskHistory
 
 	private void save(TaskStats stats)
 	{
-		if (stats == null || stats.getKey() == null || stats.isUnreadable() || configManager.getRSProfileKey() == null)
+		String profile = store.profile();
+		if (stats == null || stats.getKey() == null || stats.isUnreadable() || profile == null)
 		{
 			return;
 		}
 		try
 		{
-			configManager.setRSProfileConfiguration(SlayerSuiteConfig.GROUP, PREFIX + stats.getKey(), gson.toJson(stats));
+			store.set(profile, PREFIX + stats.getKey(), gson.toJson(stats));
 			saveClock.saved(System.currentTimeMillis());
 			dirty = false;
 		}
@@ -495,7 +503,7 @@ public class TaskHistory
 	public List<TaskStats> all()
 	{
 		List<TaskStats> out = new ArrayList<>();
-		String profile = configManager.getRSProfileKey();
+		String profile = store.profile();
 		if (profile == null)
 		{
 			return out;
@@ -503,7 +511,7 @@ public class TaskHistory
 		List<String> keys;
 		try
 		{
-			keys = configManager.getRSProfileConfigurationKeys(SlayerSuiteConfig.GROUP, profile, PREFIX);
+			keys = store.keys(profile, PREFIX);
 		}
 		catch (RuntimeException e)
 		{
@@ -521,7 +529,7 @@ public class TaskHistory
 			{
 				continue;
 			}
-			TaskStats s = load(key);
+			TaskStats s = load(profile, key);
 			if (s.getKills() > 0)
 			{
 				out.add(s);
@@ -541,7 +549,7 @@ public class TaskHistory
 		{
 			return snapshot();
 		}
-		TaskStats s = load(key);
+		TaskStats s = load(store.profile(), key);
 		return s.getKills() > 0 ? s : null;
 	}
 
@@ -593,12 +601,12 @@ public class TaskHistory
 		long savedAt;
 	}
 
-	private Map<String, Assignment> loadAssignments()
+	private Map<String, Assignment> loadAssignments(String profile)
 	{
 		Map<String, Assignment> out = new LinkedHashMap<>();
 		try
 		{
-			String json = configManager.getRSProfileConfiguration(SlayerSuiteConfig.GROUP, ASSIGNS_KEY);
+			String json = store.get(profile, ASSIGNS_KEY);
 			if (json != null)
 			{
 				Assignment[] arr = gson.fromJson(json, Assignment[].class);
@@ -616,7 +624,7 @@ public class TaskHistory
 			else
 			{
 				// the single-slot format from before task storage was handled
-				String one = configManager.getRSProfileConfiguration(SlayerSuiteConfig.GROUP, ASSIGN_KEY);
+				String one = store.get(profile, ASSIGN_KEY);
 				Assignment a = one == null ? null : gson.fromJson(one, Assignment.class);
 				if (a != null && a.key != null)
 				{
@@ -953,7 +961,8 @@ public class TaskHistory
 	{
 		if (ledger == null)
 		{
-			if (configManager.getRSProfileKey() == null)
+			String profile = store.profile();
+			if (profile == null)
 			{
 				// no account yet (login screen): hand out a scratch ledger and never cache or save it,
 				// or the real one would be overwritten with nothing after login
@@ -962,7 +971,7 @@ public class TaskHistory
 			Ledger l;
 			try
 			{
-				String json = configManager.getRSProfileConfiguration(SlayerSuiteConfig.GROUP, LEDGER_KEY);
+				String json = store.get(profile, LEDGER_KEY);
 				l = json == null ? null : gson.fromJson(json, Ledger.class);
 			}
 			catch (RuntimeException e)
@@ -1017,13 +1026,14 @@ public class TaskHistory
 
 	private synchronized void saveLedger()
 	{
-		if (ledger == null || configManager.getRSProfileKey() == null)
+		String profile = store.profile();
+		if (ledger == null || profile == null)
 		{
 			return;
 		}
 		try
 		{
-			configManager.setRSProfileConfiguration(SlayerSuiteConfig.GROUP, LEDGER_KEY, gson.toJson(ledger));
+			store.set(profile, LEDGER_KEY, gson.toJson(ledger));
 		}
 		catch (RuntimeException ignored)
 		{
@@ -1120,7 +1130,7 @@ public class TaskHistory
 	/** With no Slayer mark yet, counting for "this level" starts now rather than at the next level-up. */
 	private synchronized void seedSlayerMark()
 	{
-		if (configManager.getRSProfileKey() == null)
+		if (store.profile() == null)
 		{
 			return;
 		}
@@ -1310,7 +1320,8 @@ public class TaskHistory
 
 	private void saveAssignment()
 	{
-		if (current == null || configManager.getRSProfileKey() == null)
+		String profile = store.profile();
+		if (current == null || profile == null)
 		{
 			return;
 		}
@@ -1338,7 +1349,7 @@ public class TaskHistory
 		a.savedAt = System.currentTimeMillis();
 		try
 		{
-			Map<String, Assignment> all = loadAssignments();
+			Map<String, Assignment> all = loadAssignments(profile);
 			all.put(a.key, a);
 			List<Assignment> list = new ArrayList<>(all.values());
 			list.sort((x, y) -> Long.compare(y.savedAt, x.savedAt));
@@ -1346,7 +1357,7 @@ public class TaskHistory
 			{
 				list = new ArrayList<>(list.subList(0, ASSIGNS_KEPT));
 			}
-			configManager.setRSProfileConfiguration(SlayerSuiteConfig.GROUP, ASSIGNS_KEY, gson.toJson(list.toArray(new Assignment[0])));
+			store.set(profile, ASSIGNS_KEY, gson.toJson(list.toArray(new Assignment[0])));
 		}
 		catch (RuntimeException ignored)
 		{
@@ -1356,13 +1367,13 @@ public class TaskHistory
 	}
 
 	/** Continue the assignment's totals after a relog when the saved ones belong to this task. */
-	private void restoreAssignment(String key)
+	private void restoreAssignment(String profile, String key)
 	{
 		assignmentKills = assignmentXp = assignmentGp = assignmentMs = assignmentIdleMs = assignmentAwayMs = 0;
 		clearLoot();
 		try
 		{
-			Assignment a = key == null ? null : loadAssignments().get(key);
+			Assignment a = key == null ? null : loadAssignments(profile).get(key);
 			if (a != null)
 			{
 				assignmentKills = a.kills;
@@ -1450,9 +1461,10 @@ public class TaskHistory
 		}
 		TaskRecord rec = tracker.getRecord();
 		String key = keyFor(e.getNewName(), rec);
-		current = load(key);
+		String profile = store.profile();
+		current = load(profile, key);
 		current.setName(rec != null ? rec.title() : AlertEngine.pretty(e.getNewName()));
-		restoreAssignment(key);
+		restoreAssignment(profile, key);
 		lastSlayerXp = client.getGameState() == GameState.LOGGED_IN ? client.getSkillExperience(Skill.SLAYER) : -1;
 		dirty = true;
 		tracker.setPriorKph(current.killsPerHour());
