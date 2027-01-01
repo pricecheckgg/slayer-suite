@@ -38,6 +38,7 @@ import net.runelite.api.WallObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.ui.FontManager;
@@ -125,9 +126,14 @@ public class PathOverlay extends Overlay
 	/** True when the line reaches a spawn point; false when it stops short at a shortcut, stairs or the edge. */
 	@lombok.Getter
 	private volatile boolean reachesTarget;
+	/** What the last search rested on: where you stood, the floor, the spot and the two settings. -1 for lastSx means search again. */
 	private int lastSx = -1;
 	private int lastSy = -1;
+	private int lastPlane = -1;
 	private WorldPoint lastDest;
+	private com.slayersuite.data.LocationRecord lastSpot;
+	private int lastMaxDistance;
+	private int lastTiles;
 
 	@Inject
 	public PathOverlay(Client client, Advisor advisor, SlayerSuiteConfig config, SlayerMode mode, RouteService routes)
@@ -172,6 +178,7 @@ public class PathOverlay extends Overlay
 		if (!config.floorPath() || client.getGameState() != GameState.LOGGED_IN)
 		{
 			clear();
+			lastSx = -1;
 			return;
 		}
 		WorldPoint dest = advisor.guidePoint();
@@ -207,14 +214,35 @@ public class PathOverlay extends Overlay
 		}
 		routeMarks = Collections.emptyList();
 		entranceTiles = -1;
-		if (sx == lastSx && sy == lastSy && dest.equals(lastDest) && !path.isEmpty())
+		int plane = wv.getPlane();
+		com.slayersuite.data.LocationRecord spot = advisor.getDestination();
+		int maxDistance = config.floorPathMaxDistance();
+		int tiles = config.floorPathTiles();
+		if (sx == lastSx && sy == lastSy && plane == lastPlane && dest.equals(lastDest) && spot == lastSpot
+			&& maxDistance == lastMaxDistance && tiles == lastTiles)
 		{
+			// nothing the last search rested on has changed, so its answer stands, whether a line or none
 			return;
 		}
 		lastSx = sx;
 		lastSy = sy;
+		lastPlane = plane;
 		lastDest = dest;
+		lastSpot = spot;
+		lastMaxDistance = maxDistance;
+		lastTiles = tiles;
 		compute(wv, me.getWorldLocation(), sx, sy, dest);
+	}
+
+	@Subscribe
+	public void onGameStateChanged(GameStateChanged e)
+	{
+		if (e.getGameState() == GameState.LOADING)
+		{
+			// another loaded area: the last answer was for the old one, and an object id may stand for something else now
+			defs.clear();
+			lastSx = -1;
+		}
 	}
 
 	private void clear()
@@ -409,18 +437,28 @@ public class PathOverlay extends Overlay
 		Tile[][][] sceneTiles = scene == null ? null : scene.getTiles();
 		if (maps == null || plane < 0 || plane >= maps.length || maps[plane] == null || sceneTiles == null || plane >= sceneTiles.length || sceneTiles[plane] == null)
 		{
+			// the loaded area is not there yet: no answer, look again next tick
 			clear();
+			lastSx = -1;
 			return;
 		}
 		int[][] raw = maps[plane].getFlags();
 		if (raw == null || raw.length == 0)
 		{
 			clear();
+			lastSx = -1;
 			return;
 		}
 		int size = raw.length;
 		int baseX = wv.getBaseX();
 		int baseY = wv.getBaseY();
+		com.slayersuite.data.LocationRecord loc = advisor.getDestination();
+		if (nothingToFind(baseX, baseY, Math.max(size, raw[0].length), plane, dest, loc == null ? null : loc.getPins(), here, config.floorPathMaxDistance(), wv.isInstance()))
+		{
+			// the search below would end with no line: say so before the whole area is scanned for it
+			clear();
+			return;
+		}
 		// Tiles that do not exist (the empty part of a house or dungeon instance) read as open; treat them as walls.
 		// Doors, gates and walk-through walls are crossable and remembered so they can be marked.
 		int[][] flags = new int[size][];
@@ -429,7 +467,6 @@ public class PathOverlay extends Overlay
 		List<Obstacle> ups = new ArrayList<>();
 		List<Obstacle> downs = new ArrayList<>();
 		List<Obstacle> known = new ArrayList<>();
-		com.slayersuite.data.LocationRecord loc = advisor.getDestination();
 		String[] knownEntrance = loc == null ? null : Entrances.forLocation(loc.getName());
 		for (int x = 0; x < size; x++)
 		{
@@ -637,6 +674,64 @@ public class PathOverlay extends Overlay
 		path = out;
 		obstacles = onWay;
 		entrance = way;
+	}
+
+	/**
+	 * True when nothing in the loaded area can lead to the spot, so the search would end with no line: the spot and
+	 * its spawns lie outside the area or on another floor, no tile of the area is within an entrance's reach of the
+	 * spot, and the spot is too far to point at or the area is an instance. Never true when the search could find
+	 * something; it only spares the scan when it cannot.
+	 */
+	static boolean nothingToFind(int baseX, int baseY, int size, int plane, WorldPoint dest, List<List<Integer>> pins, WorldPoint here, int maxDistance, boolean instance)
+	{
+		if (dest.getPlane() == plane)
+		{
+			if (inArea(dest.getX(), dest.getY(), baseX, baseY, size))
+			{
+				return false;
+			}
+			if (pins != null)
+			{
+				for (List<Integer> pin : pins)
+				{
+					if (pin != null && pin.size() >= 2 && inArea(pin.get(0), pin.get(1), baseX, baseY, size))
+					{
+						return false;
+					}
+				}
+			}
+		}
+		if (leastDistance(baseX, baseY, size, dest) <= ENTRANCE_REACH)
+		{
+			// a staircase or cave mouth in the area could be the way to the spot
+			return false;
+		}
+		double len = Math.hypot(dest.getX() - here.getX(), Advisor.surfaceY(dest.getY()) - Advisor.surfaceY(here.getY()));
+		return len < 1 || len > maxDistance || instance;
+	}
+
+	private static boolean inArea(int x, int y, int baseX, int baseY, int size)
+	{
+		return x >= baseX && y >= baseY && x < baseX + size && y < baseY + size;
+	}
+
+	/**
+	 * A lower bound on the distance from the spot to any tile of the loaded area, with dungeons folded onto the
+	 * ground above them the way an entrance's reach is measured. 0 when the area lies across the line where dungeons
+	 * begin, where its tiles fold to two stretches.
+	 */
+	static double leastDistance(int baseX, int baseY, int size, WorldPoint dest)
+	{
+		int maxX = baseX + size - 1;
+		int maxY = baseY + size - 1;
+		int dx = dest.getX() < baseX ? baseX - dest.getX() : dest.getX() > maxX ? dest.getX() - maxX : 0;
+		if (Advisor.surfaceY(baseY) > Advisor.surfaceY(maxY))
+		{
+			return 0;
+		}
+		int y = Advisor.surfaceY(dest.getY());
+		int dy = y < Advisor.surfaceY(baseY) ? Advisor.surfaceY(baseY) - y : y > Advisor.surfaceY(maxY) ? y - Advisor.surfaceY(maxY) : 0;
+		return Math.hypot(dx, dy);
 	}
 
 	/**
