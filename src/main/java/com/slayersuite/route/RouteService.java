@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -37,6 +36,9 @@ import net.runelite.client.eventbus.Subscribe;
  * while slaying mode is quiet (you skill or boss with a task) the plan is only kept roughly
  * current, a search that found no way is not repeated from the same place, and a client that
  * runs out of memory gets smaller searches instead of the same failure every second.
+ *
+ * Searches write into buffers that belong to the search thread and are used again from one search
+ * to the next; see SearchThread and SearchBuffers.
  */
 @Slf4j
 @Singleton
@@ -44,8 +46,14 @@ public class RouteService
 {
 	private static final int MAX_EXPANSIONS = 1_500_000;
 	private static final long SEARCH_BUDGET_NANOS = 4_000_000_000L;
+	/**
+	 * The search thread ends after this long without a search, and the buffers it owns go with it.
+	 * A minute more than the wait after a search that found no way, so the search that follows
+	 * such a one, the largest there is, finds its buffers still there.
+	 */
+	private static final long IDLE_RELEASE_MS = ReplanPolicy.NO_WAY_GAP_MS + 60_000L;
 	private static final int OFF_ROUTE_TILES = 2;
-	/** After a search ran out of memory: tiles a search may look at for the next while, about a tenth of the heap a full one needs. */
+	/** After a search ran out of memory: tiles a search may look at for the next while, a tenth of a full one. */
 	private static final int LOW_MEMORY_EXPANSIONS = 150_000;
 	private static final long LOW_MEMORY_MS = 10 * 60_000L;
 	/** When even the small search runs out of memory, routing rests this long. */
@@ -61,14 +69,7 @@ public class RouteService
 	 * here would close a loop (routes, slaying mode, readiness, advisor, routes) and the plugin would not load.
 	 */
 	private volatile java.util.function.BooleanSupplier guideSource = () -> true;
-	private final ExecutorService executor = Executors.newSingleThreadExecutor(r ->
-	{
-		Thread t = new Thread(r, "slayer-suite-route");
-		t.setDaemon(true);
-		// the game comes first on a machine with few cores
-		t.setPriority(Thread.MIN_PRIORITY);
-		return t;
-	});
+	private final ExecutorService executor = SearchThread.executor(IDLE_RELEASE_MS);
 	private final ReplanPolicy policy = new ReplanPolicy();
 
 	private volatile WorldMap map;
@@ -325,6 +326,7 @@ public class RouteService
 		final int budget = Math.min(ESTIMATE_EXPANSIONS, expansions(MAX_EXPANSIONS));
 		estimating = executor.submit(() ->
 		{
+			SearchBuffers buffers = SearchThread.buffers();
 			Map<String, Integer> out = new HashMap<>();
 			for (Target t : list)
 			{
@@ -341,7 +343,7 @@ public class RouteService
 				try
 				{
 					int goal = Router.walkableNear(m, t.tile);
-					Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, t.landings, keepOut, budget, Math.min(ESTIMATE_BUDGET_NANOS, left), 0);
+					Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, t.landings, keepOut, budget, Math.min(ESTIMATE_BUDGET_NANOS, left), 0, buffers);
 					out.put(t.key, made != null && made.reached() ? made.ticks : -1);
 				}
 				catch (RuntimeException e)
@@ -350,6 +352,7 @@ public class RouteService
 				}
 				catch (OutOfMemoryError e)
 				{
+					buffers.release();
 					outOfMemory();
 					out.put(t.key, -1);
 				}
@@ -670,9 +673,10 @@ public class RouteService
 		final int budget = expansions(MAX_EXPANSIONS);
 		pending = executor.submit(() ->
 		{
+			SearchBuffers buffers = SearchThread.buffers();
 			try
 			{
-				Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, l, keepOut, budget, SEARCH_BUDGET_NANOS, walkUpTo);
+				Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, l, keepOut, budget, SEARCH_BUDGET_NANOS, walkUpTo, buffers);
 				if (to.equals(target))
 				{
 					policy.result(made.reached(), start, System.currentTimeMillis());
@@ -692,7 +696,8 @@ public class RouteService
 			}
 			catch (OutOfMemoryError e)
 			{
-				// the search's own tables did not fit: nothing else is harmed, and the next one is smaller
+				// the search's own tables did not fit: they are let go, nothing else is harmed, and the next one is smaller
+				buffers.release();
 				outOfMemory();
 			}
 		});
