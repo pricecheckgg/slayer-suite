@@ -90,6 +90,12 @@ public final class Planner
 		return sorted.size() > n ? new ArrayList<>(sorted.subList(0, n)) : sorted;
 	}
 
+	/** When one search of a plan stops: after its own budget, and no later than the plan's deadline. */
+	private static long until(long budgetNanos, long planDeadlineNanos)
+	{
+		return Math.min(System.nanoTime() + budgetNanos, planDeadlineNanos);
+	}
+
 	/** Ticks to cover a route: running covers two tiles a tick; transports already count their own ticks. */
 	public static int ticksFor(int cost)
 	{
@@ -116,8 +122,21 @@ public final class Planner
 	 */
 	static Plan plan(WorldMap map, TransportTable table, Set<Transport> usable, int start, int goal, List<Landing> landings, boolean avoidWilderness, int maxExpansions, long budgetNanos, int walkUpTo, SearchBuffers buffers)
 	{
+		return plan(map, table, usable, start, goal, landings, avoidWilderness, maxExpansions, budgetNanos, walkUpTo, buffers, System.nanoTime() + NO_PLAN_DEADLINE_NANOS);
+	}
+
+	/** Far enough ahead to be no deadline at all. */
+	private static final long NO_PLAN_DEADLINE_NANOS = Long.MAX_VALUE / 4;
+
+	/**
+	 * As above, and no search of the plan runs past planDeadlineNanos, a System.nanoTime() value.
+	 * budgetNanos is what one search may take; a plan is many searches, so on its own it is no
+	 * limit on the plan. A plan cut short by the deadline may have missed its best way.
+	 */
+	static Plan plan(WorldMap map, TransportTable table, Set<Transport> usable, int start, int goal, List<Landing> landings, boolean avoidWilderness, int maxExpansions, long budgetNanos, int walkUpTo, SearchBuffers buffers, long planDeadlineNanos)
+	{
 		// A short walk first: cheap, and it settles most cases.
-		Router.Route near = Router.find(map, table, usable, start, goal, maxExpansions, System.nanoTime() + budgetNanos, avoidWilderness, NEAR_TILES + 1, buffers);
+		Router.Route near = Router.find(map, table, usable, start, goal, maxExpansions, until(budgetNanos, planDeadlineNanos), avoidWilderness, NEAR_TILES + 1, buffers);
 		if (near.reached && near.cost <= NEAR_TILES)
 		{
 			return new Plan(null, near, start, ticksFor(near.cost), near);
@@ -135,7 +154,7 @@ public final class Planner
 				continue;
 			}
 			int from = map.isBlocked(l.tile) && !table.from(l.tile).isEmpty() ? l.tile : Router.walkableNear(map, l.tile);
-			Router.Route r = Router.find(map, table, usable, from, goal, maxExpansions, System.nanoTime() + budgetNanos, avoidWilderness, cap, buffers);
+			Router.Route r = Router.find(map, table, usable, from, goal, maxExpansions, until(budgetNanos, planDeadlineNanos), avoidWilderness, cap, buffers);
 			if (!r.reached)
 			{
 				continue;
@@ -167,6 +186,7 @@ public final class Planner
 			List<Transport> nearMe = nearest(usableStops, start, 2);
 			List<Transport> nearGoal = nearest(usableStops, goal, 2);
 			Map<Transport, Router.Route> heads = new HashMap<>();
+			Map<Transport, Integer> failedUnder = new HashMap<>();
 			for (Transport far : nearGoal)
 			{
 				int farCap = best == null ? Integer.MAX_VALUE : 2 * best.ticks + 1;
@@ -175,7 +195,7 @@ public final class Planner
 				{
 					continue;
 				}
-				Router.Route tail = Router.find(map, table, usable, far.origin, goal, networkExpansions, System.nanoTime() + budgetNanos, avoidWilderness, farCap, buffers);
+				Router.Route tail = Router.find(map, table, usable, far.origin, goal, networkExpansions, until(budgetNanos, planDeadlineNanos), avoidWilderness, farCap, buffers);
 				if (!tail.reached)
 				{
 					continue;
@@ -195,12 +215,19 @@ public final class Planner
 					Router.Route head = heads.get(stopNear);
 					if (head == null)
 					{
-						head = Router.find(map, table, usable, start, stopNear.origin, networkExpansions, System.nanoTime() + budgetNanos, avoidWilderness, cap, buffers);
+						Integer failed = failedUnder.get(stopNear);
+						if (failed != null && cap <= failed)
+						{
+							continue;
+						}
+						head = Router.find(map, table, usable, start, stopNear.origin, networkExpansions, until(budgetNanos, planDeadlineNanos), avoidWilderness, cap, buffers);
+						if (!head.reached)
+						{
+							// it failed within this cost; a far stop with a shorter walk behind it allows more, and asks again
+							failedUnder.put(stopNear, cap);
+							continue;
+						}
 						heads.put(stopNear, head);
-					}
-					if (!head.reached)
-					{
-						continue;
 					}
 					Router.Route whole = Router.join(head, ride, tail);
 					int ticks = ticksFor(whole.cost);
@@ -217,7 +244,7 @@ public final class Planner
 		// beyond the point where it would tie.
 		int cap = best == null ? Integer.MAX_VALUE : (int) Math.max(walkUpTo + 1, Math.min(Integer.MAX_VALUE, 2L * ((best.ticks + MARGIN_TICKS) / MARGIN_SHARE) + 1));
 		int walkBudget = best == null ? maxExpansions : Math.min(maxExpansions, 400_000);
-		Router.Route walk = Router.find(map, table, usable, start, goal, walkBudget, System.nanoTime() + budgetNanos, avoidWilderness, cap, buffers);
+		Router.Route walk = Router.find(map, table, usable, start, goal, walkBudget, until(budgetNanos, planDeadlineNanos), avoidWilderness, cap, buffers);
 		if (walk.reached)
 		{
 			int walkTicks = ticksFor(walk.cost);

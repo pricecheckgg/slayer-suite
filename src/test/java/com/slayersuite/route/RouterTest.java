@@ -110,4 +110,50 @@ public class RouterTest
 		assertTrue(!Router.inWilderness(Packed.of(3428, 3533, 0)));
 		assertTrue(!Router.inWilderness(Packed.of(3222, 3218, 0)));
 	}
+
+	@Test
+	public void theSlayerTowerBasementIsNotWilderness()
+	{
+		// it lies under the strip the Wilderness caves run into, south of them
+		assertTrue(!Router.inWilderness(Packed.of(3427, 9943, 3)));
+		assertTrue(!Router.inWilderness(Packed.of(3412, 9932, 3)));
+		assertTrue(!Router.inWilderness(Packed.of(3438, 9965, 3)));
+		// the caves in that strip still are: the Wilderness Slayer Cave, and the chasm north of it
+		assertTrue(Router.inWilderness(Packed.of(3406, 10145, 0)));
+		assertTrue(Router.inWilderness(Packed.of(3420, 10200, 0)));
+		// and so is everything under the Wilderness west of the strip
+		assertTrue(Router.inWilderness(Packed.of(3100, 9950, 0)));
+	}
+
+	@Test
+	public void theBasementIsReachedWithTheWildernessKeptOutOf()
+	{
+		int tower = Packed.of(3428, 3533, 0);
+		int basement = Router.walkableNear(map, Packed.of(3427, 9943, 0));
+		Router.Route r = Router.find(map, table, all, tower, basement, 300_000, System.nanoTime() + 3_000_000_000L, true);
+		assertTrue(r.reached);
+		assertEquals("Climb-down Ladder", r.steps.get(0).transport.label());
+		// every spot the dataset has down there
+		for (int[] spot : new int[][]{{3438, 9965}, {3412, 9939}, {3437, 9937}, {3413, 9965}})
+		{
+			int goal = Router.walkableNear(map, Packed.of(spot[0], spot[1], 0));
+			assertTrue(!Router.inWilderness(goal));
+			assertTrue(spot[0] + "," + spot[1], Router.find(map, table, all, tower, goal, 300_000, System.nanoTime() + 3_000_000_000L, true).reached);
+		}
+	}
+
+	@Test
+	public void aSearchToOrFromTheWildernessDoesNotKeepOutOfIt()
+	{
+		int lumbridge = Packed.of(3222, 3218, 0);
+		int exchange = Packed.of(3164, 3487, 0);
+		int cave = Packed.of(3406, 10145, 0);
+		assertTrue(Router.keepOut(true, lumbridge, exchange));
+		// a pin in the Wilderness, or standing in it: kept out, the search could only fail
+		assertTrue(!Router.keepOut(true, lumbridge, cave));
+		assertTrue(!Router.keepOut(true, cave, lumbridge));
+		assertTrue(!Router.keepOut(false, lumbridge, exchange));
+		// the basement is neither
+		assertTrue(Router.keepOut(true, lumbridge, Packed.of(3427, 9943, 3)));
+	}
 }

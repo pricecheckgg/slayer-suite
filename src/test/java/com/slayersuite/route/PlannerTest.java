@@ -99,4 +99,21 @@ public class PlannerTest
 		assertNotNull(far.teleport);
 		assertTrue(far.walk == null || !far.walk.reached || far.walkTicks() > far.ticks + Planner.MARGIN_TICKS);
 	}
+
+	@Test
+	public void aPlanStopsAtItsDeadlineHoweverManySearchesItHas()
+	{
+		// each search of a plan has its own budget, a minute here; the plan's deadline holds for them all
+		long before = System.nanoTime();
+		Planner.Plan cut = Planner.plan(map, table, all, Packed.of(3222, 3218, 0), SMOKE_DUNGEON, Arrays.asList(POLLNIVNEACH), false, 800_000, 60_000_000_000L, 100, new SearchBuffers(), before);
+		long tookMs = (System.nanoTime() - before) / 1_000_000L;
+		assertTrue(!cut.reached());
+		assertTrue("took " + tookMs + " ms", tookMs < 2_000);
+		// with time to spare the same plan is found as without a deadline
+		Planner.Plan whole = Planner.plan(map, table, all, Packed.of(3222, 3218, 0), SMOKE_DUNGEON, Arrays.asList(POLLNIVNEACH), false, 800_000, 3_000_000_000L, 100, new SearchBuffers(), System.nanoTime() + 60_000_000_000L);
+		Planner.Plan plain = Planner.plan(map, table, all, Packed.of(3222, 3218, 0), SMOKE_DUNGEON, Arrays.asList(POLLNIVNEACH), false, 800_000, 3_000_000_000L, 100);
+		assertTrue(whole.reached());
+		assertEquals(plain.ticks, whole.ticks);
+		assertEquals(plain.route.tiles, whole.route.tiles);
+	}
 }
