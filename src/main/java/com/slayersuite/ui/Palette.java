@@ -5,6 +5,8 @@ import java.awt.Color;
 /** The one set of colours every in-game surface uses, so a warning looks the same on the card, the bank list and the floor. */
 public final class Palette
 {
+	/** The client's own orange: section titles, the pinned spot, a switch that is on. */
+	public static final Color ACCENT = new Color(220, 138, 0);
 	/** Have it, fine, done. */
 	public static final Color OK = new Color(120, 220, 120);
 	/** Recommended, running low, worth a look. */

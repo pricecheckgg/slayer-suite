@@ -1,33 +1,54 @@
 package com.slayersuite.advisor;
 
 import com.slayersuite.SlayerSuiteConfig;
+import com.slayersuite.alerts.AlertEngine;
 import com.slayersuite.data.ItemGroups;
 import com.slayersuite.data.ItemRule;
 import com.slayersuite.data.LocationRecord;
 import com.slayersuite.data.SlayerDataset;
 import com.slayersuite.data.TaskRecord;
+import com.slayersuite.history.PointsMath;
 import com.slayersuite.history.SuperiorMath;
 import com.slayersuite.history.TaskHistory;
 import com.slayersuite.history.TaskStats;
 import com.slayersuite.readiness.Missing;
 import com.slayersuite.readiness.ReadinessChecker;
+import com.slayersuite.sounds.SoundPlayer;
+import com.slayersuite.task.GameTaskTable;
+import com.slayersuite.task.SlayerMode;
+import com.slayersuite.task.TaskFinished;
 import com.slayersuite.task.TaskModifier;
 import com.slayersuite.task.TaskTracker;
-import com.slayersuite.trip.TripMath;
+import com.slayersuite.trip.TripTracker;
 import com.slayersuite.ui.Palette;
+import com.slayersuite.ui.PanelText;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.LayoutManager;
+import java.awt.RenderingHints;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import javax.inject.Inject;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -38,63 +59,60 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
+import javax.swing.JScrollBar;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.JToggleButton;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
-import javax.swing.border.Border;
+import javax.swing.plaf.basic.BasicToggleButtonUI;
+import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.Experience;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.ui.components.materialtabs.MaterialTab;
 import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
-import net.runelite.api.Experience;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.util.Map;
+import net.runelite.client.util.AsyncBufferedImage;
 
 /**
- * The side panel. Four blocks top to bottom: the task (progress, style, what you
- * still need), where to go (filter chips and one card per spot with a Go button),
- * getting there (numbered ways, each marked by what your account can use), and
- * your history per task.
+ * The side panel, two tabs. Task: the task, the supplies when they run short, the spots ranked
+ * for the account with a Go button each, the way to the pinned one, then teleports, points and
+ * history. Loot: the Slayer level, the week, this task, this level, every level reached, every
+ * monster, and all time.
+ *
+ * A line is a name or a number with its unit. What explains a number sits in the tooltip of that
+ * number. Built on the Swing thread from what the other parts cache for it; it never asks the game.
  */
+@Slf4j
 public class SlayerSuitePanel extends PluginPanel
 {
 	private static final Color BG = ColorScheme.DARK_GRAY_COLOR;
 	private static final Color CARD = ColorScheme.DARKER_GRAY_COLOR;
 	private static final Color CARD_CHOSEN = new Color(44, 54, 60);
-	private static final Color ACCENT = ColorScheme.BRAND_ORANGE;
-	private static final Color OK = new Color(110, 200, 110);
-	private static final Color WARN = new Color(235, 185, 70);
-	private static final Color BAD = new Color(225, 95, 95);
-	private static final Color INFO = new Color(90, 190, 230);
-	private static final Color DIM = new Color(165, 165, 165);
+	private static final Color ACCENT = Palette.ACCENT;
+	private static final Color OK = Palette.OK;
+	private static final Color WARN = Palette.WARN;
+	private static final Color BAD = Palette.BAD;
+	private static final Color DIM = Palette.DIM;
+	private static final Color GOLD = Palette.GOLD;
+	private static final Color MISSED = Palette.MISSED;
 	private static final Color TAG_BG = new Color(55, 55, 55);
+	private static final Color TAG_HOVER = new Color(68, 68, 68);
 	private static final Color TILE_BG = new Color(36, 36, 36);
-	private static final Color MISSED = new Color(225, 135, 135);
-	/** Text width that fits the panel; measured from the real viewport at each rebuild. */
+	private static final Color TRACK = new Color(50, 50, 50);
+	private static final Color PROGRESS = new Color(80, 150, 80);
+	private static final Color QUIET_BAR = new Color(105, 105, 105);
+	/** The label column of the label and value rows. */
+	private static final int KEY_WIDTH = 58;
+	private static final int FULL_LEVEL_CARDS = 3;
+	/** Text width that fits a card; measured from the real viewport at each rebuild. */
 	private static volatile int WRAP = PluginPanel.PANEL_WIDTH - 60;
-
-	/** RuneLite's own scroll pane around this panel, found once it exists. */
-	private JScrollPane scroll()
-	{
-		java.awt.Container c = getParent();
-		while (c != null)
-		{
-			if (c instanceof JScrollPane)
-			{
-				return (JScrollPane) c;
-			}
-			c = c.getParent();
-		}
-		return null;
-	}
 
 	private final Advisor advisor;
 	private final TaskTracker tracker;
@@ -106,22 +124,26 @@ public class SlayerSuitePanel extends PluginPanel
 	private final ClientThread clientThread;
 	private final HouseScanner house;
 	private final PluginOverlap overlap;
-	private final com.slayersuite.task.SlayerMode mode;
-	private final com.slayersuite.trip.TripTracker trip;
-	private final net.runelite.client.eventbus.EventBus eventBus;
-	private final com.slayersuite.alerts.AlertEngine alerts;
-	private final com.slayersuite.sounds.SoundPlayer sounds;
-	private final net.runelite.client.game.ItemManager itemManager;
+	private final SlayerMode mode;
+	private final TripTracker trip;
+	private final EventBus eventBus;
+	private final AlertEngine alerts;
+	private final SoundPlayer sounds;
+	private final ItemManager itemManager;
 
 	private final JPanel content = new JPanel();
 	private final JPanel lootContent = new JPanel();
+	private final Timer timer;
+	private String lastSignature = "";
 	private String lastLootSignature = "";
+	/** False while the Loot tab was last drawn before the game had reported the Slayer level. */
+	private boolean lootLevelKnown;
 	/** How many older levels are listed, and which of them are opened into full cards (by their time). */
 	private int olderLevelsShown = 10;
-	private final java.util.Set<Long> openedLevels = new java.util.HashSet<>();
-	private final java.util.Set<String> openedMonsters = new java.util.HashSet<>();
-	private static final int FULL_LEVEL_CARDS = 3;
-	private final Timer timer;
+	private final Set<Long> openedLevels = new HashSet<>();
+	private final Set<String> openedMonsters = new HashSet<>();
+	/** Item names looked up on the client thread for drops that were stored without one; this thread only reads them. */
+	private final Map<Integer, String> resolvedNames = new ConcurrentHashMap<>();
 	/** Where the user was before the last rebuild, re-applied while the wrapped text settles. */
 	private int restoreValue;
 	private boolean restoreBottom;
@@ -129,8 +151,8 @@ public class SlayerSuitePanel extends PluginPanel
 
 	@Inject
 	public SlayerSuitePanel(Advisor advisor, TaskTracker tracker, TaskHistory history, ReadinessChecker readiness, SlayerDataset dataset,
-		SlayerSuiteConfig config, ConfigManager configManager, ClientThread clientThread, HouseScanner house, PluginOverlap overlap, com.slayersuite.task.SlayerMode mode, com.slayersuite.trip.TripTracker trip,
-		net.runelite.client.eventbus.EventBus eventBus, com.slayersuite.alerts.AlertEngine alerts, com.slayersuite.sounds.SoundPlayer sounds, net.runelite.client.game.ItemManager itemManager)
+		SlayerSuiteConfig config, ConfigManager configManager, ClientThread clientThread, HouseScanner house, PluginOverlap overlap, SlayerMode mode, TripTracker trip,
+		EventBus eventBus, AlertEngine alerts, SoundPlayer sounds, ItemManager itemManager)
 	{
 		super(true);
 		this.itemManager = itemManager;
@@ -180,12 +202,12 @@ public class SlayerSuitePanel extends PluginPanel
 		top.add(tabs, BorderLayout.NORTH);
 		top.add(display, BorderLayout.CENTER);
 		add(top, BorderLayout.NORTH);
-		// Wrapped text areas report their final height a layout pass or two after a rebuild; each time the
+		// Wrapped text reports its final height a layout pass or two after a rebuild; each time the
 		// content grows inside the restore window, put the scrollbar back where the user had it.
-		java.awt.event.ComponentAdapter keepPlace = new java.awt.event.ComponentAdapter()
+		ComponentAdapter keepPlace = new ComponentAdapter()
 		{
 			@Override
-			public void componentResized(java.awt.event.ComponentEvent e)
+			public void componentResized(ComponentEvent e)
 			{
 				if (System.currentTimeMillis() < restoreUntil)
 				{
@@ -218,11 +240,23 @@ public class SlayerSuitePanel extends PluginPanel
 		SwingUtilities.invokeLater(this::rebuild);
 	}
 
-	// ================================================================ layout
+	// ================================================================ drawing
 
-	private String lastSignature = "";
+	/** RuneLite's own scroll pane around this panel, found once it exists. */
+	private JScrollPane scroll()
+	{
+		Container c = getParent();
+		while (c != null)
+		{
+			if (c instanceof JScrollPane)
+			{
+				return (JScrollPane) c;
+			}
+			c = c.getParent();
+		}
+		return null;
+	}
 
-	/** Everything the panel shows, flattened; when it has not changed the panel is left alone (no flicker, no scroll jump). */
 	/** Puts the scrollbar back: at the very bottom if the user was there, else at the saved value. */
 	private void applyRestore()
 	{
@@ -231,7 +265,7 @@ public class SlayerSuitePanel extends PluginPanel
 		{
 			return;
 		}
-		javax.swing.JScrollBar bar = sp.getVerticalScrollBar();
+		JScrollBar bar = sp.getVerticalScrollBar();
 		int target = restoreBottom ? bar.getMaximum() - bar.getVisibleAmount() : restoreValue;
 		if (bar.getValue() != target)
 		{
@@ -239,6 +273,58 @@ public class SlayerSuitePanel extends PluginPanel
 		}
 	}
 
+	/**
+	 * Draws a tab again and keeps the scrollbar where it was. The rows are built before the old ones
+	 * go, so a failure leaves the tab as it was: false then, and the caller forgets its signature so
+	 * the next pass tries again.
+	 */
+	private boolean redraw(JPanel tab, Supplier<List<Component>> page)
+	{
+		JScrollPane scroll = scroll();
+		int scrollValue = 0;
+		boolean atBottom = false;
+		if (scroll != null)
+		{
+			JScrollBar bar = scroll.getVerticalScrollBar();
+			scrollValue = bar.getValue();
+			atBottom = bar.getValue() + bar.getVisibleAmount() >= bar.getMaximum() - 4;
+		}
+		if (getWidth() > 60)
+		{
+			WRAP = getWidth() - 36;
+		}
+		List<Component> rows;
+		try
+		{
+			rows = page.get();
+		}
+		catch (RuntimeException e)
+		{
+			log.debug("Slayer Suite: the panel could not be drawn", e);
+			return false;
+		}
+		tab.removeAll();
+		for (Component row : rows)
+		{
+			tab.add(row);
+		}
+		tab.revalidate();
+		tab.repaint();
+		if (scroll != null)
+		{
+			restoreValue = scrollValue;
+			restoreBottom = atBottom;
+			restoreUntil = System.currentTimeMillis() + 800;
+			SwingUtilities.invokeLater(() ->
+			{
+				applyRestore();
+				SwingUtilities.invokeLater(this::applyRestore);
+			});
+		}
+		return true;
+	}
+
+	/** Everything the Task tab shows, flattened; when it has not changed the tab is left alone (no flicker, no scroll jump). */
 	private String signature()
 	{
 		StringBuilder sb = new StringBuilder();
@@ -248,7 +334,7 @@ public class SlayerSuitePanel extends PluginPanel
 			.append(tracker.getSlayerPoints()).append('|').append(tracker.getTaskStreak()).append('|').append(tracker.getMortimerTasks()).append('|')
 			.append(mode.describe()).append('|').append(Math.round(tracker.rollChance() * 100)).append('|')
 			.append(rec == null ? "" : rec.getKey()).append('|').append(readiness.getMissing().size()).append('|').append(readiness.heldNames().size()).append('|');
-		com.slayersuite.trip.TripTracker.Projection proj = trip.getProjection();
+		TripTracker.Projection proj = trip.getProjection();
 		if (proj != null)
 		{
 			sb.append(proj.getKillsUntilDry()).append('|').append(proj.getShortfall()).append('|').append(proj.getLines()).append('|');
@@ -287,77 +373,89 @@ public class SlayerSuitePanel extends PluginPanel
 		{
 			return;
 		}
-		lastSignature = sig;
-		JScrollPane scroll = scroll();
-		int scrollValue = 0;
-		boolean atBottom = false;
-		if (scroll != null)
+		lastSignature = redraw(content, this::taskPage) ? sig : "";
+	}
+
+	/**
+	 * What can move the Loot tab, from values that cost nothing to read. The readers that add up the
+	 * logs and parse every stored task run only when the tab is drawn.
+	 */
+	private String lootSignature()
+	{
+		return configManager.getRSProfileKey() + "|" + LocalDate.now(ZoneId.systemDefault()) + "|" + tracker.getTaskName() + "|" + tracker.getRemaining() + "|" + tracker.getTaskStreak() + "|"
+			+ history.getAssignmentKills() + "|" + history.getAssignmentXp() + "|" + history.getAssignmentGp() + "|" + history.getAssignmentMs() / 60_000L + "|"
+			+ history.getAssignmentMissedValue() + "|" + history.getSessionKills() + "|" + history.getFloorValue() + "|"
+			+ olderLevelsShown + "|" + openedLevels + "|" + openedMonsters;
+	}
+
+	private void rebuildLoot(boolean force)
+	{
+		String sig = lootSignature();
+		// until the game has reported the Slayer level nothing in the signature says that it has, so look
+		if (!force && sig.equals(lastLootSignature) && (lootLevelKnown || history.lootSummary().getSlayerXp() < 0))
 		{
-			javax.swing.JScrollBar bar = scroll.getVerticalScrollBar();
-			scrollValue = bar.getValue();
-			atBottom = bar.getValue() + bar.getVisibleAmount() >= bar.getMaximum() - 4;
+			return;
 		}
-		if (getWidth() > 60)
-		{
-			WRAP = getWidth() - 36;
-		}
-		content.removeAll();
+		lastLootSignature = redraw(lootContent, this::lootPage) ? sig : "";
+	}
+
+	// ================================================================ the Task tab
+
+	private List<Component> taskPage()
+	{
+		List<Component> page = new ArrayList<>();
 		TaskRecord rec = tracker.getRecord();
+		TaskHistory.LootSummary sum = history.lootSummary();
 		List<String> clash = overlap.active();
 		if (!clash.isEmpty() && config.overlapNotice())
 		{
-			JPanel warn = card(null, false);
-			warn.setLayout(new BoxLayout(warn, BoxLayout.Y_AXIS));
-			warn.add(wrap("Overlapping plugins are on. Turn these off to avoid doubled overlays and alerts:", WARN));
-			for (String c : clash)
-			{
-				warn.add(wrap("- " + c, DIM));
-			}
-			content.add(warn);
-			content.add(gap(8));
+			page.add(overlapCard(clash));
+			page.add(gap(8));
 		}
-		content.add(taskCard(rec));
+		page.add(taskCard(rec, sum.getSlayerXp()));
 		if (!tracker.hasTask() && advisor.loopActive() && advisor.getDestination() != null)
 		{
-			content.add(gap(10));
-			content.add(title("Between tasks"));
-			content.add(loopCard());
+			page.add(gap(10));
+			page.add(title("Between tasks", null, "The route carries on to the bank and the master. Settings, Route, After a task changes it or switches it off."));
+			page.add(loopCard());
 		}
 		if (tracker.hasTask())
 		{
-			com.slayersuite.trip.TripTracker.Projection proj = trip.getProjection();
+			TripTracker.Projection proj = trip.getProjection();
 			if (proj != null && proj.getKillsUntilDry() >= 0 && proj.getShortfall() > 0)
 			{
-				content.add(gap(10));
-				content.add(title("Supplies this trip"));
-				content.add(suppliesCard(proj));
+				page.add(gap(10));
+				page.add(title("Supplies"));
+				page.add(suppliesCard(proj));
 			}
-			content.add(gap(10));
-			content.add(title("Where to go"));
-			content.add(filterChips());
-			content.add(gap(4));
+			page.add(gap(10));
+			page.add(whereTitle());
+			page.add(filters());
+			page.add(gap(4));
 			if (tracker.getTaskLocation() != null && !tracker.getTaskLocation().isEmpty())
 			{
-				content.add(wrap("Konar's task: " + tracker.getTaskLocation() + " only.", DIM));
-				content.add(gap(4));
+				page.add(wrap("Konar: " + tracker.getTaskLocation() + " only", DIM));
+				page.add(gap(4));
 			}
 			List<ScoredLocation> list = advisor.filtered();
 			if (list.isEmpty())
 			{
-				content.add(card(wrap(rec == null ? "No dataset entry for this task."
-					: advisor.ranked().isEmpty() ? "The wiki has no location data for this task yet, so there is nothing to rank or pin."
-					: "Nothing matches the filters above.", DIM), false));
+				JPanel none = card(false);
+				none.add(rec == null ? wrap("No data for this task", DIM)
+					: advisor.ranked().isEmpty() ? tip(wrap("No spots known for this task", DIM), "The wiki has no location data for it yet, so there is nothing to rank or pin.")
+					: wrap("No spot matches the filters", DIM));
+				page.add(none);
 			}
 			int shown = 0;
 			for (ScoredLocation s : list)
 			{
 				if (shown == 12)
 				{
-					content.add(wrap((list.size() - 12) + " more spots hidden; tighten the filters.", DIM));
+					page.add(tip(wrap(PanelText.plural(list.size() - 12, "more spot") + " hidden", DIM), "The list stops at twelve. Narrow the filters to see the rest."));
 					break;
 				}
-				content.add(spotCard(s, shown == 0));
-				content.add(gap(4));
+				page.add(spotCard(s));
+				page.add(gap(4));
 				shown++;
 			}
 			if (config.hideLocked())
@@ -367,21 +465,13 @@ public class SlayerSuitePanel extends PluginPanel
 				{
 					if (s.isLocked())
 					{
-						String why = "";
-						for (String r : s.getReasons())
-						{
-							if (r.startsWith("needs"))
-							{
-								why = r;
-								break;
-							}
-						}
-						locked.add(s.getLocation().getName() + (why.isEmpty() ? "" : " (" + why + ")"));
+						String why = PanelText.needs(s.getReasons());
+						locked.add(s.getLocation().getName() + (why == null ? "" : ": " + PanelText.lowerFirst(why)));
 					}
 				}
 				if (!locked.isEmpty())
 				{
-					content.add(wrap("Locked for you: " + String.join("; ", locked), DIM));
+					page.add(wrap("Locked: " + String.join("; ", locked), DIM));
 				}
 			}
 			LocationRecord dest = advisor.getDestination();
@@ -391,137 +481,635 @@ public class SlayerSuitePanel extends PluginPanel
 			}
 			if (dest != null)
 			{
-				content.add(gap(8));
-				content.add(title("Getting there"));
-				content.add(travelCard(dest));
+				page.add(gap(8));
+				page.add(title("Getting there", null, "Routes know doors, stairs, ladders, caves and the Agility shortcuts you can use."));
+				page.add(travelCard(dest));
 			}
 		}
-		content.add(gap(10));
-		content.add(title("Your house and teleports"));
-		JPanel hc = card(null, false);
-		hc.setLayout(new BoxLayout(hc, BoxLayout.Y_AXIS));
-		hc.add(wrap(house.summary(), house.scanned() ? Color.WHITE : DIM));
-		hc.add(wrap(readiness.anythingRemembered() ? "Jewellery and tablets: remembered from your bank." : "Jewellery and tablets: open your bank once so I can see them.", readiness.anythingRemembered() ? DIM : WARN));
-		content.add(hc);
+		page.add(gap(10));
+		page.add(title("Teleports"));
+		page.add(teleportsCard());
 		TaskHistory.PointsSummary ps = history.getPointsSummary();
 		if (ps != null && ps.getPoints() > 0)
 		{
-			content.add(gap(10));
-			content.add(title("Points"));
-			content.add(pointsCard(ps));
-		}
-		content.add(gap(10));
-		content.add(title("Your history"));
-		content.add(historyCard());
-		content.add(gap(10));
-		content.add(title("Try the displays"));
-		content.add(testCard());
-		content.revalidate();
-		content.repaint();
-		if (scroll != null)
-		{
-			restoreValue = scrollValue;
-			restoreBottom = atBottom;
-			restoreUntil = System.currentTimeMillis() + 800;
-			SwingUtilities.invokeLater(() ->
+			JPanel points = pointsCard(ps, sum);
+			if (points.getComponentCount() > 0)
 			{
-				applyRestore();
-				SwingUtilities.invokeLater(this::applyRestore);
-			});
+				page.add(gap(10));
+				page.add(title("Points", null, tracker.isStorageUnlocked() ? "Task storage is unlocked: a stored task keeps its numbers." : null));
+				page.add(points);
+			}
 		}
+		page.add(gap(10));
+		page.add(title("History"));
+		page.add(historyCard());
+		page.add(gap(10));
+		page.add(title("Test", null, "Each button shows the real thing. Nothing is recorded."));
+		page.add(testCard());
+		return page;
 	}
 
-	// ---------------------------------------------------------------- loot page
-
-	private void rebuildLoot(boolean force)
+	/** Other plugins that do a job this one does, by name; what each doubles is in its tooltip. */
+	private JPanel overlapCard(List<String> clash)
 	{
-		TaskHistory.LootSummary sum = history.lootSummary();
-		StringBuilder sb = new StringBuilder();
-		sb.append(sum.getSlayerXp()).append('|').append(sum.getSinceKills()).append('|').append(sum.getSinceMs() / 60_000L).append('|').append(sum.getSinceValue()).append('|')
-			.append(sum.getLifeKills()).append('|').append(sum.getLifeValue()).append('|').append(sum.getSlayerLevels().size()).append('|').append(sum.getRecentItems().size()).append('|').append(sum.getSinceItems().size())
-			.append('|').append(sum.getSinceMissedValue()).append('|').append(sum.getLifeMissedValue()).append('|').append(tracker.getTaskName()).append('|').append(history.getAssignmentKills()).append('|')
-			.append(history.getAssignmentGp()).append('|').append(history.getAssignmentMissedValue()).append('|').append(olderLevelsShown).append('|').append(weekSignature()).append('|').append(openedLevels).append('|').append(openedMonsters).append('|').append(history.all().size());
-		String sig = sb.toString();
-		if (!force && sig.equals(lastLootSignature))
+		JPanel p = card(false);
+		p.add(tip(label("Turn these plugins off", small(), WARN), "They do jobs this plugin does, so overlays and alerts come twice."));
+		for (String c : clash)
+		{
+			int colon = c.indexOf(':');
+			p.add(tip(wrap(colon > 0 ? c.substring(0, colon) : c, Color.WHITE), colon > 0 ? PanelText.sentence(c.substring(colon + 1)) : null));
+		}
+		return p;
+	}
+
+	// ---------------------------------------------------------------- task card
+
+	private JPanel taskCard(TaskRecord rec, int slayerXp)
+	{
+		JPanel p = card(false);
+		if (!tracker.hasTask())
+		{
+			p.add(tip(label("No slayer task", bold(), Color.WHITE), "With a task, its spots and the way there show here."));
+			return p;
+		}
+		JPanel head = new Row(new BorderLayout(8, 0));
+		if (rec != null && rec.getIconItemId() != null)
+		{
+			head.add(sprite(rec.getIconItemId(), 1, false), BorderLayout.WEST);
+		}
+		JPanel names = column();
+		names.add(wrap(rec != null ? rec.title() : PanelText.cap(tracker.getTaskName()), Color.WHITE, bold()));
+		names.add(gap(2));
+		names.add(tip(tag(mode.active() ? "slaying" : "dormant", mode.active() ? OK : DIM), PanelText.modeWhy(mode.describe(), mode.active())));
+		head.add(names, BorderLayout.CENTER);
+		p.add(head);
+		p.add(gap(6));
+
+		int remaining = tracker.getRemaining();
+		int initial = Math.max(tracker.getInitial(), remaining);
+		JProgressBar bar = progress(Math.max(initial, 1), Math.max(0, initial - remaining), remaining + " left of " + initial, PROGRESS);
+		p.add(bar);
+		p.add(gap(6));
+
+		long eta = tracker.etaMillis();
+		double kph = tracker.effectiveKph();
+		String from = kph <= 0 ? "No rate yet: two kills this session, or history on this task, give one."
+			: tracker.isEtaFromHistory() ? "From your history on this task, until this session has kills of its own."
+			: "From your kills over the last fifteen minutes.";
+		List<Cell> cells = new ArrayList<>();
+		cells.add(new Cell("eta", eta < 0 ? "--" : TaskTracker.formatDuration(eta)).tip(from));
+		cells.add(new Cell("rate", PanelText.rate(kph)).tip(from));
+		if (tracker.getSlayerPoints() > 0)
+		{
+			cells.add(new Cell("points", String.format("%,d", tracker.getSlayerPoints())));
+			cells.add(new Cell("streak", Integer.toString(tracker.getTaskStreak())));
+		}
+		p.add(tiles(cells));
+		p.add(gap(6));
+
+		if (rec != null)
+		{
+			if (rec.getStyle() != null)
+			{
+				p.add(kv("Style", rec.getStyle(), Color.WHITE));
+			}
+			if (!rec.getSuperiors().isEmpty())
+			{
+				List<String> others = rec.getSuperiors().subList(1, rec.getSuperiors().size());
+				p.add(kv("Superior", rec.getSuperiors().get(0), Color.WHITE, others.isEmpty() ? null : "Also " + String.join(", ", others) + "."));
+			}
+			String needs = PanelText.needs(rec.getSlayerLevel(), slayerXp < 0 ? -1 : Experience.getLevelForXp(slayerXp), rec.getOtherRequirements());
+			if (needs != null)
+			{
+				p.add(kv("Needs", needs, DIM));
+			}
+		}
+		TaskModifier mod = tracker.getModifier();
+		if (mod.present())
+		{
+			p.add(kv("Bonus", mod.label(), ACCENT));
+			if (mod.getKind() == TaskModifier.Kind.SUPERIOR_CHANCE && rec != null && rec.getSlayerLevel() != null)
+			{
+				int req = rec.getSlayerLevel();
+				p.add(kv("Odds", "heart or gem " + SuperiorMath.odds(SuperiorMath.heartOrGem(req, mod.getValue())) + ", any unique " + SuperiorMath.odds(SuperiorMath.anyUnique(req, mod.getValue())), Color.WHITE,
+					"Per superior, with the bonus. Without it: heart or gem " + SuperiorMath.odds(SuperiorMath.heartOrGem(req, 0)) + ", any unique " + SuperiorMath.odds(SuperiorMath.anyUnique(req, 0)) + "."));
+			}
+		}
+		if (tracker.getGameTask() != null && tracker.rollChance() > 0)
+		{
+			String master = GameTaskTable.masterName(tracker.getGameTask().getMasterId());
+			p.add(kv("Rolled", Math.round(tracker.rollChance() * 100) + "% by " + master, DIM, "How often " + master + " gives this task."));
+		}
+		TaskHistory.PointsSummary ps = history.getPointsSummary();
+		if (ps != null)
+		{
+			for (String advice : ps.getTips())
+			{
+				PanelText.Line line = PanelText.tip(advice);
+				p.add(line == null ? wrap(advice, DIM) : kv(line.getKey(), line.getText(), Color.WHITE, line.getWhy()));
+			}
+		}
+
+		// what is wrong with the gear and the supplies: a dot per problem, the reason in its tooltip
+		List<JComponent> problems = new ArrayList<>();
+		if (rec != null)
+		{
+			ItemGroups items = dataset.getItems();
+			List<Missing> missing = readiness.getMissing();
+			for (ItemRule rule : rec.allRules())
+			{
+				if (rule.getAnyOf() == null || rule.getAnyOf().isEmpty() || items.anySatisfied(rule.getAnyOf(), readiness.heldNames()))
+				{
+					continue;
+				}
+				String what = items.describe(rule.getAnyOf());
+				boolean inBank = false;
+				for (Missing m : missing)
+				{
+					inBank |= m.isInBank() && what.equals(m.getLabel());
+				}
+				problems.add(dotRow(rule.isRequired() ? BAD : WARN, PanelText.lacking(what), PanelText.lackingWhy(rule.isRequired(), rule.getWhy(), inBank)));
+			}
+			for (Missing m : missing)
+			{
+				if (m.getLabel().startsWith("Food") || m.getLabel().startsWith("Prayer") || m.getLabel().startsWith("Cannon") || m.getLabel().startsWith("Leave") || m.getLabel().startsWith("Dwarf"))
+				{
+					problems.add(dotRow(m.isRequired() ? BAD : WARN, PanelText.problem(m.getLabel(), items.label("cannonballs")), PanelText.sentence(m.getWhy())));
+				}
+			}
+			TripTracker.Projection proj = trip.getProjection();
+			if (proj != null && proj.getKillsUntilDry() >= 0 && proj.getShortfall() == 0)
+			{
+				problems.add(dotRow(OK, "Supplies last the task", PanelText.cap(proj.getLimitingResource()) + " first, after " + PanelText.plural(proj.getKillsUntilDry(), "kill") + "."));
+			}
+		}
+		if (!problems.isEmpty())
+		{
+			p.add(gap(6));
+			for (JComponent row : problems)
+			{
+				p.add(row);
+			}
+		}
+		return p;
+	}
+
+	// ---------------------------------------------------------------- supplies
+
+	/** Shown only when something runs out before the task does: which, by how much, then how far each supply reaches. */
+	private JPanel suppliesCard(TripTracker.Projection proj)
+	{
+		JPanel sc = card(false);
+		int remaining = tracker.getRemaining();
+		String rates = proj.isFromHistory() ? " Rates are from your history until five kills this session." : "";
+		sc.add(tip(wrap(PanelText.shortBy(proj.getLimitingResource(), proj.getShortfall()), WARN, bold()), "Bank after this trip." + rates));
+		for (TripTracker.Resource r : proj.getResources())
+		{
+			long lasts = r.getLastsKills();
+			boolean enough = lasts >= remaining;
+			sc.add(gap(5));
+			sc.add(tip(pair(r.getName(), Color.WHITE, lasts < 0 ? r.getRate() : PanelText.plural(lasts, "kill"), lasts < 0 || enough ? DIM : WARN),
+				PanelText.cap(r.getHave()) + (lasts < 0 ? "." : ", " + r.getRate() + ".") + rates));
+			if (lasts >= 0 && remaining > 0)
+			{
+				sc.add(gap(2));
+				sc.add(miniBar(Math.min(1.0, lasts / (double) remaining), enough ? QUIET_BAR : WARN));
+			}
+		}
+		return sc;
+	}
+
+	// ---------------------------------------------------------------- filters
+
+	/** The title of the spot list. Auto pin sits at its other end: it is a habit of the plugin, not a filter on the list. */
+	private JComponent whereTitle()
+	{
+		JPanel row = new Row(new Ends(6));
+		row.setBorder(BorderFactory.createEmptyBorder(2, 2, 4, 0));
+		row.add(tip(label("WHERE TO GO", small(), ACCENT), "Ranked for your account: quests, levels, teleports, the trip from where you stand, your own rates. Best first."));
+		row.add(setting(new Check("Auto pin", config.autoDestination()), "autoDestination", "Pins the best spot on the world map when a task is given."));
+		return row;
+	}
+
+	/** Two kinds of filter, each on its own line: what a spot must have, and what to leave out. */
+	private JPanel filters()
+	{
+		JPanel p = column();
+		p.add(filterRow("Only", "List only the spots that have every one of these.",
+			setting(new Chip("Cannon", config.filterCannon()), "filterCannon", "Only spots where a cannon can be set up."),
+			setting(new Chip("Multi", config.filterMulti()), "filterMulti", "Only multicombat spots."),
+			setting(new Chip("Safespot", config.filterSafespot()), "filterSafespot", "Only spots with a safespot.")));
+		p.add(gap(3));
+		p.add(filterRow("Hide", "Leave these spots out of the list.",
+			setting(new Chip("Wilderness", config.filterNoWilderness()), "filterNoWilderness", "Hide Wilderness spots."),
+			setting(new Chip("Locked", config.hideLocked()), "hideLocked", "Hide spots that need a quest, diary or level you lack.")));
+		return p;
+	}
+
+	private static JPanel filterRow(String kind, String tip, JToggleButton... chips)
+	{
+		JPanel row = new Row(new Flow(4, 3));
+		row.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 0));
+		JLabel l = label(kind, small(), DIM);
+		l.setPreferredSize(new Dimension(Math.max(28, l.getPreferredSize().width), l.getPreferredSize().height));
+		l.setToolTipText(tip);
+		row.add(l);
+		for (JToggleButton chip : chips)
+		{
+			row.add(chip);
+		}
+		return row;
+	}
+
+	/** Wires a switch to its setting. */
+	private <T extends JToggleButton> T setting(T b, String key, String tip)
+	{
+		b.setToolTipText(tip);
+		b.addItemListener(e -> configManager.setConfiguration(SlayerSuiteConfig.GROUP, key, b.isSelected()));
+		return b;
+	}
+
+	// ---------------------------------------------------------------- spot cards
+
+	/**
+	 * A spot: its name and button, what it has, how to get there and how long, then your own rates.
+	 * The pinned one carries the accent bar and the Unpin button and says nothing more about it.
+	 */
+	private JPanel spotCard(ScoredLocation s)
+	{
+		LocationRecord l = s.getLocation();
+		boolean chosen = Advisor.sameLocation(l, advisor.getDestination());
+		boolean here = Advisor.sameLocation(l, tracker.getCurrentLocation());
+		JPanel p = card(chosen);
+		JPanel head = new Row(new BorderLayout(6, 0));
+		head.add(wrap(l.getName(), s.isLocked() ? DIM : Color.WHITE, bold()), BorderLayout.CENTER);
+		if (l.hasCoordinates() && !here)
+		{
+			JButton go = button(chosen ? "Unpin" : "Go", chosen ? "Takes the pin off the map." : "Pins this spot and shows the way.");
+			go.addActionListener(e -> clientThread.invokeLater(() ->
+			{
+				if (chosen)
+				{
+					advisor.clearDestination();
+				}
+				else
+				{
+					advisor.setDestination(l);
+				}
+			}));
+			JPanel east = new JPanel(new BorderLayout());
+			east.setOpaque(false);
+			east.add(go, BorderLayout.NORTH);
+			head.add(east, BorderLayout.EAST);
+		}
+		p.add(head);
+
+		TaskRecord rec = tracker.getRecord();
+		boolean immune = rec != null && rec.cannonImmune();
+		List<JLabel> has = new ArrayList<>();
+		if (s.isWilderness())
+		{
+			has.add(label("Wilderness", small(), WARN));
+		}
+		for (String word : PanelText.spotHas(l.getCannon(), immune, l.getMulticombat(), l.getSafespot(), l.getSpawnCount()))
+		{
+			JLabel w = label(word, small(), DIM);
+			if (word.startsWith("cannon ("))
+			{
+				w.setToolTipText("A cannon can be set up here, but these monsters are immune to it.");
+			}
+			has.add(w);
+		}
+		if (!has.isEmpty())
+		{
+			p.add(words(has));
+		}
+
+		String needs = s.isLocked() ? PanelText.needs(s.getReasons()) : null;
+		if (needs != null)
+		{
+			p.add(wrap(needs, BAD));
+		}
+		else if (here)
+		{
+			p.add(wrap("You are here", OK));
+		}
+		else
+		{
+			p.add(wrap(PanelText.travel(s.getTravel(), s.getTravelSeconds() >= 0 ? LocationScorer.travelWords(s.getTravelSeconds()) : null), Color.WHITE));
+		}
+		if (s.getOwnRate() != null)
+		{
+			p.add(tip(wrap(PanelText.ownRate(s.getOwnRate()), DIM), "Your own kills and loot per hour at this spot."));
+		}
+		return p;
+	}
+
+	// ---------------------------------------------------------------- the way there
+
+	/** The spot the route leads to, the next step, and every way to it with what this account has of each. */
+	private JPanel travelCard(LocationRecord dest)
+	{
+		JPanel p = card(false);
+		p.add(wrap(dest.getName(), Color.WHITE, bold()));
+		route(p, Advisor.sameLocation(dest, advisor.getDestination()), null);
+		List<TravelOption> options = advisor.cachedTravelOptions(dest);
+		p.add(gap(options.isEmpty() ? 2 : 6));
+		if (options.isEmpty())
+		{
+			p.add(wrap("No teleports known for this spot", DIM));
+		}
+		List<String> unknown = new ArrayList<>();
+		for (TravelOption o : options)
+		{
+			if (o.getStatus().startsWith("not seen yet") || o.getStatus().startsWith("house not scanned"))
+			{
+				unknown.add(o.getLabel().replace("House: ", ""));
+				continue;
+			}
+			// white when it can be used now, amber when it can after one more step, dim when it cannot
+			boolean step = o.isUsable() && (o.getStatus().startsWith("needs") || o.getStatus().contains("no quick"));
+			p.add(tip(pair(o.getLabel(), o.isUsable() ? Color.WHITE : DIM, PanelText.wayStatus(o.getLabel(), o.getStatus()), step ? WARN : DIM), PanelText.wayWhy(o.getHops(), o.getStatus())));
+			p.add(gap(2));
+		}
+		if (!unknown.isEmpty())
+		{
+			boolean bank = !readiness.anythingRemembered();
+			boolean houseUnknown = !house.scanned();
+			String where = bank && houseUnknown ? "Open your bank and stand in your house once" : bank ? "Open your bank once" : "Stand in your house once";
+			p.add(gap(2));
+			p.add(tip(wrap("Not checked: " + String.join(", ", unknown), DIM), where + " and these fill in."));
+		}
+		if (advisor.getDestination() != null)
+		{
+			p.add(gap(6));
+			JButton clear = button("Clear pin", "Takes the pin off the map.");
+			clear.addActionListener(e -> clientThread.invokeLater(advisor::clearDestination));
+			p.add(clear);
+		}
+		return p;
+	}
+
+	/** Where the loop guide is taking you between tasks: the leg, then the same distance and next step as any pin. */
+	private JPanel loopCard()
+	{
+		JPanel p = card(false);
+		String leg = advisor.loopText();
+		p.add(wrap(leg, Color.WHITE, bold()));
+		route(p, true, leg);
+		return p;
+	}
+
+	/** Under a destination's name: that you are there, or how far it is and the one thing to do next. */
+	private void route(JPanel p, boolean pinned, String leg)
+	{
+		if (!pinned)
 		{
 			return;
 		}
-		lastLootSignature = sig;
-		JScrollPane scroll = scroll();
-		int scrollValue = 0;
-		boolean atBottom = false;
-		if (scroll != null)
+		if (advisor.isArrived())
 		{
-			javax.swing.JScrollBar bar = scroll.getVerticalScrollBar();
-			scrollValue = bar.getValue();
-			atBottom = bar.getValue() + bar.getVisibleAmount() >= bar.getMaximum() - 4;
+			p.add(wrap("You are there", OK));
+			return;
 		}
-		if (getWidth() > 60)
+		int dist = advisor.cachedDistance();
+		if (dist >= 0)
 		{
-			WRAP = getWidth() - 36;
+			p.add(wrap(PanelText.distance(dist, advisor.cachedDirection()), DIM));
 		}
-		lootContent.removeAll();
-		lootContent.add(title("Slayer level"));
-		lootContent.add(levelCard(sum));
+		String step = PanelText.step(advisor.getNextStep(), leg);
+		if (!step.isEmpty())
+		{
+			p.add(gap(6));
+			p.add(callout(step));
+		}
+	}
+
+	// ---------------------------------------------------------------- teleports, points, history, tests
+
+	/** What is remembered of the house, and a nudge for whatever has not been seen yet. A bank that has been seen says nothing. */
+	private JPanel teleportsCard()
+	{
+		JPanel p = card(false);
+		if (house.scanned())
+		{
+			String seen = house.summary();
+			p.add(kv("House", seen.startsWith("House scanned:") ? "no teleport furniture" : seen, DIM));
+		}
+		else
+		{
+			p.add(kv("House", "stand in it once", WARN, "Its teleports are remembered from then on."));
+		}
+		if (!readiness.anythingRemembered())
+		{
+			p.add(kv("Bank", "open it once", WARN, "Your jewellery and tablets are remembered from then on."));
+		}
+		return p;
+	}
+
+	/**
+	 * Points beyond what the task card shows: the session, the next bonus tasks, what a skip costs,
+	 * what was spent, and the blocks that would raise your rate. Points and streak are tiles here
+	 * only when the task card is not showing them.
+	 */
+	private JPanel pointsCard(TaskHistory.PointsSummary ps, TaskHistory.LootSummary sum)
+	{
+		JPanel p = card(false);
+		if (!tracker.hasTask())
+		{
+			List<Cell> cells = new ArrayList<>();
+			cells.add(new Cell("points", String.format("%,d", ps.getPoints())));
+			cells.add(new Cell("streak", Integer.toString(ps.getStreak())));
+			p.add(tiles(cells));
+			p.add(gap(6));
+		}
+		int gained = tracker.getPointsAtSessionStart() > 0 ? tracker.getSlayerPoints() - tracker.getPointsAtSessionStart() : 0;
+		if (gained != 0)
+		{
+			p.add(kv("Session", (gained > 0 ? "+" : "") + gained, Color.WHITE));
+		}
+		int mortimer = history.mortimerTasks();
+		if (mortimer > 0)
+		{
+			p.add(kv("Mortimer", PanelText.plural(mortimer, "task"), Color.WHITE));
+		}
+		String at = "At " + ps.getMaster() + ".";
+		if (ps.getNextBonusPoints() > 0 && !(ps.getBigPoints() > 0 && ps.getBigTask() == ps.getNextBonusTask()))
+		{
+			p.add(kv("Task " + ps.getNextBonusTask(), "+" + ps.getNextBonusPoints(), Color.WHITE, at));
+		}
+		if (ps.getBigPoints() > 0)
+		{
+			int left = ps.getBigTask() - ps.getStreak();
+			boolean timed = ps.getMsPerTask() > 0;
+			p.add(kv("Task " + ps.getBigTask(), "+" + ps.getBigPoints() + ", in " + PanelText.plural(left, "task") + (timed ? ", " + TaskTracker.formatDuration(left * ps.getMsPerTask()) : ""), Color.WHITE,
+				at + (timed ? " The time is from your average per task." : "")));
+		}
+		if (ps.getSkipPaybackTasks() > 0)
+		{
+			p.add(kv("Skip", PointsMath.SKIP_COST + " points, worth " + String.format("%.1f", ps.getSkipPaybackTasks()) + " tasks", Color.WHITE, "At " + ps.getMaster() + "'s average points per task."));
+		}
+		long spent = sum.getSkipPoints() + sum.getBlockPoints() + sum.getOtherPoints();
+		if (spent > 0)
+		{
+			List<String> parts = new ArrayList<>();
+			if (sum.getSkips() > 0)
+			{
+				parts.add(sum.getSkipPoints() + " on " + PanelText.plural(sum.getSkips(), "skip"));
+			}
+			if (sum.getBlocks() > 0)
+			{
+				parts.add(sum.getBlockPoints() + " on " + PanelText.plural(sum.getBlocks(), "block"));
+			}
+			if (sum.getOtherPoints() > 0)
+			{
+				parts.add(sum.getOtherPoints() + " at the shop");
+			}
+			p.add(kv("Spent", String.join(", ", parts), DIM));
+		}
+		if (!ps.getBlocks().isEmpty())
+		{
+			p.add(gap(6));
+			p.add(tip(caption("Worth blocking", DIM), "What your xp/h would gain without the task. A block costs " + PointsMath.BLOCK_COST + " points; a task you have blocked already still shows."));
+			p.add(gap(2));
+			for (TaskHistory.BlockRow b : ps.getBlocks())
+			{
+				p.add(tip(pair(b.getName(), Color.WHITE, "+" + Math.round(b.getGainPct()) + "% xp/h", OK),
+					Math.round(b.getShare() * 100) + "% of " + ps.getMaster() + "'s tasks. " + PanelText.gp(Math.round(b.getXpPerHour())) + " xp/h on it, your median is " + PanelText.gp(Math.round(ps.getMedianXpPerHour())) + "."));
+				p.add(gap(2));
+			}
+		}
+		return p;
+	}
+
+	/** The last ten tasks: the name with how many were done, and your rates. The rest of each is in its tooltip and on the Loot tab. */
+	private JPanel historyCard()
+	{
+		JPanel p = card(false);
+		List<TaskStats> all = history.all();
+		TaskStats cur = history.snapshot();
+		if (cur != null)
+		{
+			all.removeIf(t -> t.getKey() != null && t.getKey().equals(cur.getKey()));
+			all.add(0, cur);
+		}
+		all.sort((a, b) -> Long.compare(b.getLastSeen(), a.getLastSeen()));
+		if (!history.getLastReport().isEmpty())
+		{
+			JButton copy = button("Copy last report", history.getLastReport());
+			copy.addActionListener(e ->
+			{
+				if (history.copyLastReport())
+				{
+					copy.setText("Copied");
+				}
+			});
+			p.add(copy);
+			p.add(gap(6));
+		}
+		if (all.isEmpty())
+		{
+			p.add(label("No tasks recorded", small(), DIM));
+			return p;
+		}
+		int shown = 0;
+		for (TaskStats t : all)
+		{
+			if (shown++ == 10)
+			{
+				p.add(wrap(PanelText.plural(all.size() - 10, "more task") + " on the Loot tab", DIM));
+				break;
+			}
+			JPanel row = column();
+			row.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
+			row.add(pair(t.getName() == null ? t.getKey() : t.getName(), Color.WHITE, PanelText.plural(t.getTasksFinished(), "task"), DIM));
+			row.add(wrap(t.hasRate() ? PanelText.rates(t.killsPerHour(), t.xpPerHour(), t.gpPerHour()) : PanelText.kills(t.getKills()) + ", no rate yet", DIM));
+			p.add(tip(row, PanelText.historyWhy(t)));
+		}
+		return p;
+	}
+
+	private JPanel testCard()
+	{
+		JPanel p = card(false);
+		JPanel row = new Row(new GridLayout(0, 2, 4, 4));
+		String task = tracker.hasTask() ? tracker.getTaskName() : "Test task";
+		JButton done = button("Task complete", "The task complete card and its sound.");
+		done.addActionListener(e -> clientThread.invokeLater(() -> eventBus.post(new TaskFinished(task, 20, 12, true))));
+		JButton sup = button("Superior", "The whole superior alert on the nearest monster.");
+		sup.addActionListener(e -> clientThread.invokeLater(tracker::testSuperior));
+		JButton level = button("Level up", "The level up card.");
+		level.addActionListener(e -> clientThread.invokeLater(history::testLevelUp));
+		JButton alert = button("Alert", "A critical alert: banner, notification and beep.");
+		alert.addActionListener(e -> clientThread.invokeLater(alerts::testAlert));
+		JButton sound = button("Sound", "The task done sound on its own.");
+		sound.addActionListener(e -> sounds.play(SoundPlayer.Sound.TASK_DONE, config.soundVolume()));
+		row.add(done);
+		row.add(sup);
+		row.add(level);
+		row.add(alert);
+		row.add(sound);
+		p.add(row);
+		return p;
+	}
+
+	// ================================================================ the Loot tab
+
+	private List<Component> lootPage()
+	{
+		List<Component> page = new ArrayList<>();
+		TaskHistory.LootSummary sum = history.lootSummary();
+		lootLevelKnown = sum.getSlayerXp() >= 0;
+		page.add(title("Slayer level"));
+		page.add(levelCard(sum));
 		TaskHistory.WeekSummary week = history.week();
-		lootContent.add(gap(10));
-		lootContent.add(titleWithNote("This week", week.getKills() > 0 ? TripMath.formatK(week.getKills()) + " kills" : ""));
-		lootContent.add(weekCard(week, sum.getNames()));
+		page.add(gap(10));
+		page.add(title("This week", week.getTasks() > 0 ? PanelText.plural(week.getTasks(), "task") : null,
+			week.getTasks() > 0 ? "Tasks finished in the last seven days, " + TaskHistory.percentChange(week.getTasks(), week.getPrevTasks()) + " on the seven before." : null));
+		page.add(weekCard(week, sum.getNames()));
 		if (tracker.hasTask())
 		{
-			lootContent.add(gap(10));
-			lootContent.add(title("This task"));
-			lootContent.add(thisTaskCard(sum.getNames()));
+			TaskRecord rec = tracker.getRecord();
+			page.add(gap(10));
+			page.add(title("This task", rec != null ? rec.title() : PanelText.cap(tracker.getTaskName()), null));
+			page.add(thisTaskCard(sum.getNames()));
 		}
 		if (sum.isSinceKnown())
 		{
-			lootContent.add(gap(10));
-			lootContent.add(titleWithNote("This level", sum.getSinceAt() > 0 ? "since " + when(sum.getSinceAt()) : ""));
-			lootContent.add(thisLevelCard(sum));
+			page.add(gap(10));
+			page.add(title("This level", sum.getSinceAt() > 0 ? "since " + when(sum.getSinceAt()) : null, null));
+			page.add(thisLevelCard(sum));
 		}
 		List<TaskHistory.LevelRecord> levels = sum.getSlayerLevels();
 		if (!levels.isEmpty())
 		{
-			lootContent.add(gap(10));
-			lootContent.add(titleWithNote("Levels", levels.size() + (levels.size() == 1 ? " reached" : " reached")));
+			page.add(gap(10));
+			page.add(title("Levels", levels.size() + " reached", "Slayer levels gained since the plugin began to count."));
 			int i = 0;
 			for (; i < levels.size() && i < FULL_LEVEL_CARDS; i++)
 			{
-				lootContent.add(levelRecordCard(levels.get(i), sum.getNames()));
-				lootContent.add(gap(4));
+				page.add(levelRecordCard(levels.get(i), sum.getNames()));
+				page.add(gap(4));
 			}
-			int older = levels.size() - i;
-			if (older > 0)
+			if (i < levels.size())
 			{
-				lootContent.add(label("OLDER", FontManager.getRunescapeSmallFont(), DIM));
-				lootContent.add(gap(3));
 				int end = Math.min(levels.size(), i + olderLevelsShown);
 				for (; i < end; i++)
 				{
 					TaskHistory.LevelRecord r = levels.get(i);
-					if (openedLevels.contains(r.at))
-					{
-						lootContent.add(levelRecordCard(r, sum.getNames()));
-					}
-					else
-					{
-						lootContent.add(compactLevelRow(r));
-					}
-					lootContent.add(gap(3));
+					page.add(openedLevels.contains(r.at) ? levelRecordCard(r, sum.getNames()) : compactLevelRow(r));
+					page.add(gap(3));
 				}
 				if (i < levels.size())
 				{
-					JPanel row = new JPanel(new GridLayout(1, 2, 4, 0));
-					row.setOpaque(false);
-					row.setAlignmentX(LEFT_ALIGNMENT);
-					row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
-					JButton more = button("Show 10 more");
+					JPanel row = new Row(new GridLayout(1, 2, 4, 0));
+					JButton more = button("Show 10 more", null);
 					more.addActionListener(e ->
 					{
 						olderLevelsShown += 10;
 						rebuildLoot(true);
 					});
-					JButton all = button("Show all " + levels.size());
+					JButton all = button("Show all " + levels.size(), null);
 					all.addActionListener(e ->
 					{
 						olderLevelsShown = levels.size();
@@ -529,7 +1117,7 @@ public class SlayerSuitePanel extends PluginPanel
 					});
 					row.add(more);
 					row.add(all);
-					lootContent.add(row);
+					page.add(row);
 				}
 			}
 		}
@@ -544,314 +1132,64 @@ public class SlayerSuitePanel extends PluginPanel
 		monsters.sort((a, b) -> Long.compare(b.getKills(), a.getKills()));
 		if (!monsters.isEmpty())
 		{
-			lootContent.add(gap(10));
-			lootContent.add(titleWithNote("Monsters", monsters.size() + " tracked"));
+			page.add(gap(10));
+			page.add(title("Monsters", Integer.toString(monsters.size()), "Every task you have history for, most kills first."));
 			int shown = 0;
 			for (TaskStats t : monsters)
 			{
 				if (shown == 25)
 				{
-					lootContent.add(wrap((monsters.size() - 25) + " more with fewer kills.", DIM));
+					page.add(wrap((monsters.size() - 25) + " more with fewer kills", DIM));
 					break;
 				}
-				lootContent.add(openedMonsters.contains(t.getKey()) ? monsterCard(t, sum.getNames()) : monsterRow(t));
-				lootContent.add(gap(3));
+				page.add(openedMonsters.contains(t.getKey()) ? monsterCard(t, sum.getNames()) : monsterRow(t));
+				page.add(gap(3));
 				shown++;
 			}
 		}
-		lootContent.add(gap(10));
-		lootContent.add(title("All slaying"));
-		lootContent.add(allTimeCard(sum));
-		lootContent.revalidate();
-		lootContent.repaint();
-		if (scroll != null)
-		{
-			restoreValue = scrollValue;
-			restoreBottom = atBottom;
-			restoreUntil = System.currentTimeMillis() + 800;
-			SwingUtilities.invokeLater(() ->
-			{
-				applyRestore();
-				SwingUtilities.invokeLater(this::applyRestore);
-			});
-		}
+		page.add(gap(10));
+		page.add(title("All time"));
+		page.add(allTimeCard(sum));
+		return page;
 	}
 
-	/** A section title with a dim note on the right. */
-	private static JComponent titleWithNote(String text, String note)
-	{
-		JPanel row = new JPanel(new BorderLayout());
-		row.setOpaque(false);
-		row.setAlignmentX(LEFT_ALIGNMENT);
-		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 20));
-		row.add(title(text), BorderLayout.WEST);
-		if (note != null && !note.isEmpty())
-		{
-			JLabel n = label(note, FontManager.getRunescapeSmallFont(), DIM);
-			n.setBorder(BorderFactory.createEmptyBorder(2, 2, 4, 2));
-			row.add(n, BorderLayout.EAST);
-		}
-		return row;
-	}
-
-	/** The current assignment: kills, time, loot and what was left, with the drops. */
-	private JPanel thisTaskCard(Map<Integer, String> names)
-	{
-		JPanel p = card(null, false);
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		TaskRecord rec = tracker.getRecord();
-		p.add(wrap(rec != null ? rec.title() : cap(tracker.getTaskName()), Color.WHITE, FontManager.getRunescapeBoldFont()));
-		p.add(gap(4));
-		List<String[]> cells = new ArrayList<>();
-		cells.add(new String[]{"kills", Long.toString(history.getAssignmentKills())});
-		cells.add(new String[]{"time", history.getAssignmentMs() > 60_000L ? TaskTracker.formatDuration(history.getAssignmentMs()) : "--"});
-		cells.add(new String[]{"loot", TripMath.formatK(history.getAssignmentGp())});
-		cells.add(new String[]{"left", TripMath.formatK(history.getAssignmentMissedValue())});
-		p.add(tiles(cells));
-		List<TaskHistory.DryOdds> odds = history.dryOdds(8, 1.0 / 16);
-		if (!odds.isEmpty())
-		{
-			p.add(gap(6));
-			p.add(label("DRY ODDS", FontManager.getRunescapeSmallFont(), DIM));
-			p.add(gap(3));
-			for (TaskHistory.DryOdds o : odds)
-			{
-				String text = o.getName() + ": " + (o.getSeen() > 0 ? o.getSeen() + " seen, " + o.getKillsSince() + " kills since the last" : o.getKillsSince() + " kills dry")
-					+ ", " + Math.round(o.chanceByNow() * 100) + "% would have one by now";
-				p.add(kv(o.getRarity(), text, o.chanceByNow() >= 0.9 ? WARN : Color.WHITE));
-			}
-		}
-		List<TaskHistory.LootItem> picked = history.topLoot(15);
-		List<TaskHistory.LootItem> left = history.topMissed(10);
-		if (picked.isEmpty() && left.isEmpty())
-		{
-			p.add(gap(4));
-			p.add(label("no drops picked up yet", FontManager.getRunescapeSmallFont(), DIM));
-			return p;
-		}
-		if (!picked.isEmpty())
-		{
-			p.add(gap(6));
-			p.add(label("PICKED UP", FontManager.getRunescapeSmallFont(), DIM));
-			p.add(gap(3));
-			p.add(itemGrid(picked, names, false));
-		}
-		if (!left.isEmpty())
-		{
-			p.add(gap(6));
-			p.add(label("LEFT BEHIND", FontManager.getRunescapeSmallFont(), MISSED));
-			p.add(gap(3));
-			p.add(itemGrid(left, names, true));
-		}
-		return p;
-	}
-
-	/** One monster as a single line, with a button that opens its page. */
-	private JPanel monsterRow(TaskStats t)
-	{
-		JPanel p = card(null, false);
-		p.setLayout(new BorderLayout(6, 0));
-		JPanel text = new JPanel();
-		text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
-		text.setOpaque(false);
-		text.add(label(t.getName() == null ? t.getKey() : t.getName(), FontManager.getRunescapeBoldFont(), Color.WHITE));
-		text.add(label(t.getKills() + " kills   " + (t.getActiveMs() > 60_000L ? TaskTracker.formatDuration(t.getActiveMs()) : "--") + "   " + TripMath.formatK(t.getSlayerXp()) + " xp   " + TripMath.formatK(t.getLootGp()) + " loot"
-			+ (t.getSuperiors() > 0 ? "   " + t.getSuperiors() + " sup" : ""), FontManager.getRunescapeSmallFont(), DIM));
-		p.add(text, BorderLayout.CENTER);
-		JButton open = button("View");
-		open.addActionListener(e ->
-		{
-			openedMonsters.add(t.getKey());
-			rebuildLoot(true);
-		});
-		JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-		east.setOpaque(false);
-		east.add(open);
-		p.add(east, BorderLayout.EAST);
-		return p;
-	}
-
-	/** Your own page for one monster: lifetime numbers, rates, best run, spots, best drops. */
-	private JPanel monsterCard(TaskStats t, Map<Integer, String> names)
-	{
-		JPanel p = card(null, true);
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		JPanel head = new JPanel(new BorderLayout(6, 0));
-		head.setOpaque(false);
-		head.setAlignmentX(LEFT_ALIGNMENT);
-		head.setMaximumSize(new Dimension(Integer.MAX_VALUE, 22));
-		head.add(label(t.getName() == null ? t.getKey() : t.getName(), FontManager.getRunescapeBoldFont().deriveFont(15f), Color.WHITE), BorderLayout.WEST);
-		JButton hide = button("Hide");
-		hide.addActionListener(e ->
-		{
-			openedMonsters.remove(t.getKey());
-			rebuildLoot(true);
-		});
-		JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-		east.setOpaque(false);
-		east.add(hide);
-		head.add(east, BorderLayout.EAST);
-		p.add(head);
-		p.add(gap(4));
-		List<String[]> cells = new ArrayList<>();
-		cells.add(new String[]{"kills", Long.toString(t.getKills())});
-		cells.add(new String[]{"time", t.getActiveMs() > 60_000L ? TaskTracker.formatDuration(t.getActiveMs()) : "--"});
-		cells.add(new String[]{"xp", TripMath.formatK(t.getSlayerXp())});
-		cells.add(new String[]{"loot", TripMath.formatK(t.getLootGp())});
-		p.add(tiles(cells));
-		p.add(gap(4));
-		if (t.hasRate())
-		{
-			p.add(kv("Rates", Math.round(t.killsPerHour()) + " kills/h, " + TripMath.formatK(Math.round(t.xpPerHour())) + " xp/h, " + TripMath.formatK(Math.round(t.gpPerHour())) + " gp/h", Color.WHITE));
-		}
-		p.add(kv("Tasks", t.getTasksFinished() + " done" + (t.getPointSamples() > 0 ? ", +" + Math.round(t.avgPoints()) + " pts each" : "") + (t.getSkips() > 0 ? ", skipped " + t.getSkips() + "x" : ""), DIM));
-		if (t.getBestKph() > 0)
-		{
-			p.add(kv("Best run", Math.round(t.getBestKph()) + " kills/h" + (t.getBestIdleMs() + t.getBestAwayMs() >= 60_000L ? ", " + TaskTracker.formatDuration(t.getBestIdleMs() + t.getBestAwayMs()) + " idle or away" : ""), DIM));
-		}
-		if (t.getCannonKph() > 0 && t.getPlainKph() > 0)
-		{
-			p.add(kv("Cannon", Math.round(t.getCannonKph()) + "/h with, " + Math.round(t.getPlainKph()) + "/h without", DIM));
-		}
-		if (t.getSuperiors() > 0)
-		{
-			p.add(kv("Superiors", Integer.toString(t.getSuperiors()), DIM));
-		}
-		if (t.getDrops() != null && !t.getDrops().isEmpty())
-		{
-			List<String> bits = new ArrayList<>();
-			for (Map.Entry<String, long[]> e : t.getDrops().entrySet())
-			{
-				long[] m = e.getValue();
-				if (m != null && m.length >= 3 && m[0] > 0)
-				{
-					bits.add(e.getKey() + " x" + m[0] + (m[2] > 0 ? " (last " + when(m[2]) + ")" : ""));
-				}
-			}
-			if (!bits.isEmpty())
-			{
-				p.add(kv("Rare drops", String.join("; ", bits), DIM));
-			}
-		}
-		if (t.getSpots() != null && !t.getSpots().isEmpty())
-		{
-			List<String> bits = new ArrayList<>();
-			for (Map.Entry<String, TaskStats.SpotStats> e : t.getSpots().entrySet())
-			{
-				TaskStats.SpotStats sp = e.getValue();
-				bits.add(e.getKey() + ": " + sp.kills + " kills" + (sp.hasRate() ? ", " + Math.round(sp.killsPerHour()) + "/h, " + TripMath.formatK(Math.round(sp.gpPerHour())) + " gp/h" : ""));
-			}
-			p.add(kv("Spots", String.join("; ", bits), DIM));
-		}
-		List<TaskHistory.LootItem> drops = history.lootForTask(t.getKey(), 10);
-		if (!drops.isEmpty())
-		{
-			p.add(gap(6));
-			p.add(label("BEST DROPS", FontManager.getRunescapeSmallFont(), DIM));
-			p.add(gap(3));
-			p.add(itemGrid(drops, names, false));
-		}
-		return p;
-	}
-
-	/** One older level as a single line, with a button that opens it into the full card. */
-	private JPanel compactLevelRow(TaskHistory.LevelRecord r)
-	{
-		JPanel p = card(null, false);
-		p.setLayout(new BorderLayout(6, 0));
-		JPanel text = new JPanel();
-		text.setLayout(new BoxLayout(text, BoxLayout.Y_AXIS));
-		text.setOpaque(false);
-		String lvl = r.level > Experience.MAX_REAL_LEVEL ? "Virtual " + r.level : "Level " + r.level;
-		text.add(label(lvl + "   " + when(r.at), FontManager.getRunescapeBoldFont(), Color.WHITE));
-		text.add(label(r.kills + " kills   " + (r.activeMs > 60_000L ? TaskTracker.formatDuration(r.activeMs) : "--") + "   " + TripMath.formatK(r.lootValue) + " loot"
-			+ (r.missedValue > 0 ? "   " + TripMath.formatK(r.missedValue) + " left" : ""), FontManager.getRunescapeSmallFont(), DIM));
-		p.add(text, BorderLayout.CENTER);
-		JButton open = button("View");
-		open.addActionListener(e ->
-		{
-			openedLevels.add(r.at);
-			rebuildLoot(true);
-		});
-		JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-		east.setOpaque(false);
-		east.add(open);
-		p.add(east, BorderLayout.EAST);
-		return p;
-	}
-
-	/** Level, virtual level past 99, the xp bar to the next one, and the 200m state. */
+	/** The level, the xp to the next one as a bar, and the total. Past 99 the virtual level and the way to 200m; at 200m only that. */
 	private JPanel levelCard(TaskHistory.LootSummary sum)
 	{
-		JPanel p = card(null, false);
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+		JPanel p = card(false);
 		int xp = sum.getSlayerXp();
 		if (xp < 0)
 		{
-			p.add(label("log in to see your level", FontManager.getRunescapeSmallFont(), DIM));
+			p.add(label("Log in to see your level", small(), DIM));
 			return p;
 		}
 		int level = Experience.getLevelForXp(xp);
 		boolean maxed = xp >= Experience.MAX_SKILL_XP;
-		int real = Math.min(Experience.MAX_REAL_LEVEL, level);
-		JPanel head = new JPanel(new BorderLayout(8, 0));
-		head.setOpaque(false);
-		head.setAlignmentX(LEFT_ALIGNMENT);
-		head.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
-		JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-		left.setOpaque(false);
-		left.add(label(Integer.toString(real), FontManager.getRunescapeBoldFont().deriveFont(24f), Color.WHITE));
-		left.add(label("Slayer", FontManager.getRunescapeFont(), DIM));
-		head.add(left, BorderLayout.WEST);
-		JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 6));
-		right.setOpaque(false);
-		if (maxed)
+		boolean virtual = level > Experience.MAX_REAL_LEVEL;
+		JPanel head = new Row(new FlowLayout(FlowLayout.LEFT, 0, 0));
+		head.add(label(Integer.toString(Math.min(Experience.MAX_REAL_LEVEL, level)), bold().deriveFont(24f), Color.WHITE));
+		if (maxed || virtual)
 		{
-			right.add(tag("200m xp", new Color(232, 180, 60)));
+			JLabel note = label(maxed ? "200m xp" : "virtual " + level, small(), maxed ? GOLD : DIM);
+			note.setBorder(BorderFactory.createEmptyBorder(8, 8, 0, 0));
+			head.add(note);
 		}
-		else if (level > Experience.MAX_REAL_LEVEL)
-		{
-			right.add(tag("virtual " + level, INFO));
-		}
-		head.add(right, BorderLayout.EAST);
 		p.add(head);
-		p.add(gap(4));
-		JProgressBar bar = new JProgressBar(0, 1000);
-		bar.setStringPainted(true);
-		bar.setFont(FontManager.getRunescapeSmallFont());
-		bar.setForeground(maxed ? new Color(232, 180, 60) : new Color(80, 150, 80));
-		bar.setBackground(new Color(50, 50, 50));
-		bar.setBorder(BorderFactory.createEmptyBorder());
-		bar.setPreferredSize(new Dimension(WRAP + 10, 18));
-		bar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 18));
-		bar.setAlignmentX(LEFT_ALIGNMENT);
 		if (maxed)
 		{
-			bar.setValue(1000);
-			bar.setString("200,000,000 xp, maxed");
+			return p;
 		}
-		else
-		{
-			int base = Experience.getXpForLevel(level);
-			int target = level >= Experience.MAX_VIRT_LEVEL ? Experience.MAX_SKILL_XP : Experience.getXpForLevel(level + 1);
-			double k = (xp - base) / (double) Math.max(1, target - base);
-			bar.setValue((int) Math.round(Math.max(0, Math.min(1, k)) * 1000));
-			bar.setString(TripMath.formatK(xp - base) + " / " + TripMath.formatK(target - base) + " to " + (level >= Experience.MAX_VIRT_LEVEL ? "200m" : Integer.toString(level + 1)));
-		}
-		p.add(bar);
+		int base = Experience.getXpForLevel(level);
+		boolean last = level >= Experience.MAX_VIRT_LEVEL;
+		int target = last ? Experience.MAX_SKILL_XP : Experience.getXpForLevel(level + 1);
+		double k = (xp - base) / (double) Math.max(1, target - base);
 		p.add(gap(4));
-		p.add(wrap(String.format("%,d", xp) + " xp" + (level > Experience.MAX_REAL_LEVEL && !maxed ? ", " + TripMath.formatK(Experience.MAX_SKILL_XP - xp) + " to 200m" : ""), DIM));
+		p.add(tip(progress(1000, (int) Math.round(Math.max(0, Math.min(1, k)) * 1000), PanelText.gp(target - xp) + " xp to " + (last ? "200m" : Integer.toString(level + 1)), PROGRESS),
+			PanelText.gp(xp - base) + " of " + PanelText.gp(target - base) + " xp into level " + level + "."));
+		p.add(gap(4));
+		p.add(wrap(String.format("%,d", xp) + " xp" + (virtual ? ", " + PanelText.gp(Experience.MAX_SKILL_XP - xp) + " to 200m" : ""), DIM));
 		return p;
 	}
-
-	private String weekSignature()
-	{
-		TaskHistory.WeekSummary w = history.week();
-		return w.getKills() + ":" + (w.getActiveMs() / 60_000L) + ":" + w.getXp() + ":" + w.getLoot() + ":" + w.getTasks() + ":" + w.getBestValue();
-	}
-
-	/** Item names looked up on the client thread for drops that were stored without one; this thread only reads them. */
-	private final Map<Integer, String> resolvedNames = new java.util.concurrent.ConcurrentHashMap<>();
 
 	/**
 	 * The stored name of an item, else one resolved earlier. When neither exists the client thread
@@ -892,51 +1230,34 @@ public class SlayerSuitePanel extends PluginPanel
 		return placeholder;
 	}
 
-	/** Seven days of slaying against the seven before: totals, kills per day, the best drop. */
+	/** Seven days of slaying: the totals with their change on the seven before under each, kills per day, the best drop. */
 	private JPanel weekCard(TaskHistory.WeekSummary w, Map<Integer, String> names)
 	{
-		JPanel p = card(null, false);
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+		JPanel p = card(false);
 		if (w.getKills() == 0 && w.getTasks() == 0)
 		{
-			p.add(label("nothing slain in the last seven days", FontManager.getRunescapeSmallFont(), DIM));
+			p.add(label("No kills in seven days", small(), DIM));
 			return p;
 		}
-		List<String[]> cells = new ArrayList<>();
-		cells.add(new String[]{"kills", TripMath.formatK(w.getKills())});
-		cells.add(new String[]{"time", w.getActiveMs() >= 60_000L ? TaskTracker.formatDuration(w.getActiveMs()) : "--"});
-		cells.add(new String[]{"xp", TripMath.formatK(w.getXp())});
-		cells.add(new String[]{"loot", TripMath.formatK(w.getLoot())});
-		cells.add(new String[]{"tasks", Long.toString(w.getTasks())});
+		String change = "Against the seven days before.";
+		List<Cell> cells = new ArrayList<>();
+		cells.add(new Cell("kills", PanelText.count(w.getKills())).note(TaskHistory.percentChange(w.getKills(), w.getPrevKills())).tip(change));
+		cells.add(new Cell("time", PanelText.time(w.getActiveMs())).note(TaskHistory.percentChange(w.getActiveMs(), w.getPrevActiveMs())).tip(change));
+		cells.add(new Cell("xp", PanelText.gp(w.getXp())).note(TaskHistory.percentChange(w.getXp(), w.getPrevXp())).tip(change));
+		cells.add(new Cell("loot", PanelText.gp(w.getLoot())).note(TaskHistory.percentChange(w.getLoot(), w.getPrevLoot())).tip(change));
 		p.add(tiles(cells));
 		p.add(gap(6));
 		p.add(dayBars(w.getKillsPerDay(), w.getDayLabels(), w.getTodayIndex()));
-		p.add(gap(4));
-		p.add(wrap("vs last week: kills " + TaskHistory.percentChange(w.getKills(), w.getPrevKills()) + ", xp " + TaskHistory.percentChange(w.getXp(), w.getPrevXp())
-			+ ", loot " + TaskHistory.percentChange(w.getLoot(), w.getPrevLoot()) + ", tasks " + TaskHistory.percentChange(w.getTasks(), w.getPrevTasks()), DIM));
 		if (w.getBestItemId() >= 0 && w.getBestValue() > 0)
 		{
-			p.add(gap(4));
-			JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-			row.setOpaque(false);
-			row.setAlignmentX(LEFT_ALIGNMENT);
-			row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
-			JLabel ic = new JLabel();
-			try
-			{
-				net.runelite.client.util.AsyncBufferedImage img = itemManager.getImage(w.getBestItemId(), 1, false);
-				if (img != null)
-				{
-					img.addTo(ic);
-				}
-			}
-			catch (RuntimeException ignored)
-			{
-				// no sprite
-			}
-			row.add(ic);
-			String name = itemName(w.getBestItemId(), names);
-			row.add(label("Best drop: " + name + ", " + TripMath.formatK(w.getBestValue()), FontManager.getRunescapeSmallFont(), new Color(232, 180, 60)));
+			p.add(gap(6));
+			JPanel row = new Row(new BorderLayout(6, 0));
+			row.add(sprite(w.getBestItemId(), 1, false), BorderLayout.WEST);
+			JPanel text = column();
+			text.add(gap(3));
+			text.add(caption("Best drop", DIM));
+			text.add(wrap(itemName(w.getBestItemId(), names) + ", " + PanelText.gp(w.getBestValue()), Color.WHITE));
+			row.add(text, BorderLayout.CENTER);
 			p.add(row);
 		}
 		return p;
@@ -968,12 +1289,12 @@ public class SlayerSuitePanel extends PluginPanel
 				{
 					max = Math.max(max, v);
 				}
-				g2.setFont(FontManager.getRunescapeSmallFont());
+				g2.setFont(small());
 				for (int i = 0; i < n; i++)
 				{
 					int x = i * (bw + gapPx);
 					int bh = Math.max(2, (int) Math.round((h - labelH - 4) * (values[i] / (double) max)));
-					g2.setColor(values[i] > 0 ? (i == todayIndex ? ACCENT : new Color(90, 160, 90)) : TAG_BG);
+					g2.setColor(values[i] <= 0 ? TAG_BG : i == todayIndex ? ACCENT : QUIET_BAR);
 					g2.fillRoundRect(x, h - labelH - 2 - bh, bw, bh, 3, 3);
 					g2.setColor(i == todayIndex ? Color.WHITE : DIM);
 					String s = labels[i] == null ? "" : labels[i];
@@ -989,54 +1310,77 @@ public class SlayerSuitePanel extends PluginPanel
 		return c;
 	}
 
-	/** Since the last Slayer level: kills, time, loot and the drops picked up. */
-	private JPanel thisLevelCard(TaskHistory.LootSummary sum)
+	/** The current assignment: kills, time, loot and what was left, how dry each rare drop is, then the drops. */
+	private JPanel thisTaskCard(Map<Integer, String> names)
 	{
-		JPanel p = card(null, false);
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		List<String[]> cells = new ArrayList<>();
-		cells.add(new String[]{"kills", Long.toString(sum.getSinceKills())});
-		cells.add(new String[]{"time", sum.getSinceMs() > 60_000L ? TaskTracker.formatDuration(sum.getSinceMs()) : "--"});
-		cells.add(new String[]{"loot", TripMath.formatK(sum.getSinceValue())});
-		cells.add(new String[]{"left", TripMath.formatK(sum.getSinceMissedValue())});
-		p.add(tiles(cells));
-		p.add(gap(6));
-		if (sum.getSinceItems().isEmpty())
-		{
-			p.add(label("no drops picked up yet", FontManager.getRunescapeSmallFont(), DIM));
-		}
-		else
-		{
-			p.add(label("PICKED UP", FontManager.getRunescapeSmallFont(), DIM));
-			p.add(gap(3));
-			p.add(itemGrid(sum.getSinceItems(), sum.getNames(), false));
-		}
-		if (!sum.getSinceMissed().isEmpty())
+		JPanel p = card(false);
+		p.add(lootTiles(history.getAssignmentKills(), history.getAssignmentMs(), history.getAssignmentGp(), history.getAssignmentMissedValue()));
+		List<TaskHistory.DryOdds> odds = history.dryOdds(8, 1.0 / 16);
+		if (!odds.isEmpty())
 		{
 			p.add(gap(6));
-			p.add(label("LEFT BEHIND", FontManager.getRunescapeSmallFont(), MISSED));
-			p.add(gap(3));
-			p.add(itemGrid(sum.getSinceMissed(), sum.getNames(), true));
+			p.add(oddsRow(caption("Dry odds", DIM), caption("Kills", DIM), caption("Chance", DIM),
+				"Kills since the drop last came, or all of them when it never has, and the chance of at least one by now at the wiki rate."));
+			p.add(gap(2));
+			for (TaskHistory.DryOdds o : odds)
+			{
+				double by = o.chanceByNow();
+				p.add(oddsRow(wrap(o.getName(), Color.WHITE), label(PanelText.count(o.getKillsSince()), small(), DIM), label(Math.round(by * 100) + "%", small(), by >= 0.9 ? WARN : Color.WHITE),
+					PanelText.dryWhy(o.getRarity(), o.getSeen(), o.getKillsSince())));
+			}
 		}
+		drops(p, history.topLoot(15), history.topMissed(10), names, "Picked up", "Missed");
 		return p;
 	}
 
+	/** A rare drop and its two numbers in columns that line up down the list. */
+	private static JComponent oddsRow(JComponent name, JLabel kills, JLabel chance, String tip)
+	{
+		JPanel row = new Row(new BorderLayout(6, 0));
+		row.add(name, BorderLayout.CENTER);
+		JPanel east = new JPanel(new BorderLayout());
+		east.setOpaque(false);
+		JPanel numbers = new JPanel(new GridLayout(1, 2, 6, 0));
+		numbers.setOpaque(false);
+		numbers.setPreferredSize(new Dimension(94, Math.max(kills.getPreferredSize().height, chance.getPreferredSize().height)));
+		kills.setHorizontalAlignment(SwingConstants.RIGHT);
+		chance.setHorizontalAlignment(SwingConstants.RIGHT);
+		numbers.add(kills);
+		numbers.add(chance);
+		east.add(numbers, BorderLayout.NORTH);
+		row.add(east, BorderLayout.EAST);
+		return tip(row, tip);
+	}
+
+	/** Since the last Slayer level: kills, time, loot and the drops. */
+	private JPanel thisLevelCard(TaskHistory.LootSummary sum)
+	{
+		JPanel p = card(false);
+		p.add(lootTiles(sum.getSinceKills(), sum.getSinceMs(), sum.getSinceValue(), sum.getSinceMissedValue()));
+		drops(p, sum.getSinceItems(), sum.getSinceMissed(), sum.getNames(), "Picked up", "Missed");
+		return p;
+	}
+
+	private JPanel allTimeCard(TaskHistory.LootSummary sum)
+	{
+		JPanel p = card(false);
+		p.add(lootTiles(sum.getLifeKills(), sum.getLifeMs(), sum.getLifeValue(), sum.getLifeMissedValue()));
+		drops(p, sum.getRecentItems(), sum.getRecentMissed(), sum.getNames(), "Recent drops", "Recently missed");
+		return p;
+	}
+
+	/** One Slayer level reached: when, then what the way to it took and gave. */
 	private JPanel levelRecordCard(TaskHistory.LevelRecord r, Map<Integer, String> names)
 	{
-		JPanel p = card(null, false);
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		JPanel head = new JPanel(new BorderLayout(6, 0));
-		head.setOpaque(false);
-		head.setAlignmentX(LEFT_ALIGNMENT);
-		head.setMaximumSize(new Dimension(Integer.MAX_VALUE, 20));
-		String lvl = r.level > Experience.MAX_REAL_LEVEL ? "Virtual " + r.level : "Level " + r.level;
-		head.add(label(lvl, FontManager.getRunescapeBoldFont(), Color.WHITE), BorderLayout.WEST);
+		JPanel p = card(false);
+		JPanel head = new Row(new BorderLayout(6, 0));
+		head.add(label(levelName(r), bold(), Color.WHITE), BorderLayout.WEST);
 		JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
 		east.setOpaque(false);
-		east.add(label(when(r.at), FontManager.getRunescapeSmallFont(), DIM));
+		east.add(label(when(r.at), small(), DIM));
 		if (openedLevels.contains(r.at))
 		{
-			JButton hide = button("Hide");
+			JButton hide = button("Hide", null);
 			hide.addActionListener(e ->
 			{
 				openedLevels.remove(r.at);
@@ -1048,33 +1392,152 @@ public class SlayerSuitePanel extends PluginPanel
 		p.add(head);
 		if (r.kills == 0 && r.activeMs == 0 && r.lootValue == 0 && (r.items == null || r.items.isEmpty()))
 		{
-			p.add(label("counting started here", FontManager.getRunescapeSmallFont(), DIM));
+			p.add(label("Counting began here", small(), DIM));
 			return p;
 		}
 		p.add(gap(4));
-		List<String[]> cells = new ArrayList<>();
-		cells.add(new String[]{"kills", Long.toString(r.kills)});
-		cells.add(new String[]{"time", r.activeMs > 60_000L ? TaskTracker.formatDuration(r.activeMs) : "--"});
-		cells.add(new String[]{"loot", TripMath.formatK(r.lootValue)});
-		cells.add(new String[]{"left", TripMath.formatK(r.missedValue)});
-		p.add(tiles(cells));
+		p.add(lootTiles(r.kills, r.activeMs, r.lootValue, r.missedValue));
 		List<TaskHistory.LootItem> items = toItems(r.items);
-		if (!items.isEmpty())
-		{
-			p.add(gap(6));
-			p.add(label("PICKED UP", FontManager.getRunescapeSmallFont(), DIM));
-			p.add(gap(3));
-			p.add(itemGrid(items, names, false));
-		}
 		List<TaskHistory.LootItem> left = toItems(r.missed);
-		if (!left.isEmpty())
+		if (!items.isEmpty() || !left.isEmpty())
 		{
-			p.add(gap(6));
-			p.add(label("LEFT BEHIND", FontManager.getRunescapeSmallFont(), MISSED));
-			p.add(gap(3));
-			p.add(itemGrid(left, names, true));
+			drops(p, items, left, names, "Picked up", "Missed");
 		}
 		return p;
+	}
+
+	/** One older level as a single line, with a button that opens it into the full card. */
+	private JPanel compactLevelRow(TaskHistory.LevelRecord r)
+	{
+		JButton open = button("View", null);
+		open.addActionListener(e ->
+		{
+			openedLevels.add(r.at);
+			rebuildLoot(true);
+		});
+		List<JLabel> name = new ArrayList<>();
+		name.add(label(levelName(r), bold(), Color.WHITE));
+		JLabel date = label(when(r.at), small(), DIM);
+		date.setBorder(BorderFactory.createEmptyBorder(3, 2, 0, 0));
+		name.add(date);
+		return listRow(words(name, false), PanelText.totals(r.kills, r.activeMs, r.lootValue), open,
+			r.missedValue > 0 ? PanelText.gp(r.missedValue) + " gp left on the floor." : null);
+	}
+
+	/** One monster as a single line, with a button that opens its page. */
+	private JPanel monsterRow(TaskStats t)
+	{
+		JButton open = button("View", null);
+		open.addActionListener(e ->
+		{
+			openedMonsters.add(t.getKey());
+			rebuildLoot(true);
+		});
+		return listRow(wrap(t.getName() == null ? t.getKey() : t.getName(), Color.WHITE, bold()), PanelText.totals(t.getKills(), t.getActiveMs(), t.getLootGp()), open,
+			PanelText.gp(t.getSlayerXp()) + " Slayer xp" + (t.getSuperiors() > 0 ? ", " + PanelText.plural(t.getSuperiors(), "superior") : "") + ".");
+	}
+
+	/** A card of two lines, a name and its totals, with a button at the right end of the first. */
+	private static JPanel listRow(JComponent name, String totals, JButton button, String tip)
+	{
+		JPanel p = card(false);
+		JPanel head = new Row(new BorderLayout(6, 0));
+		head.add(name, BorderLayout.CENTER);
+		JPanel east = new JPanel(new BorderLayout());
+		east.setOpaque(false);
+		east.add(button, BorderLayout.NORTH);
+		head.add(east, BorderLayout.EAST);
+		p.add(head);
+		p.add(wrap(totals, DIM));
+		return tip(p, tip);
+	}
+
+	/** Your own page for one monster: lifetime numbers, rates, best run, spots, best drops. */
+	private JPanel monsterCard(TaskStats t, Map<Integer, String> names)
+	{
+		JPanel p = card(true);
+		JPanel head = new Row(new BorderLayout(6, 0));
+		head.add(wrap(t.getName() == null ? t.getKey() : t.getName(), Color.WHITE, bold()), BorderLayout.CENTER);
+		JButton hide = button("Hide", null);
+		hide.addActionListener(e ->
+		{
+			openedMonsters.remove(t.getKey());
+			rebuildLoot(true);
+		});
+		JPanel east = new JPanel(new BorderLayout());
+		east.setOpaque(false);
+		east.add(hide, BorderLayout.NORTH);
+		head.add(east, BorderLayout.EAST);
+		p.add(head);
+		p.add(gap(4));
+		List<Cell> cells = new ArrayList<>();
+		cells.add(new Cell("kills", PanelText.count(t.getKills())));
+		cells.add(new Cell("time", PanelText.time(t.getActiveMs())));
+		cells.add(new Cell("xp", PanelText.gp(t.getSlayerXp())));
+		cells.add(new Cell("loot", PanelText.gp(t.getLootGp())).tip("Value of what you picked up."));
+		p.add(tiles(cells));
+		p.add(gap(4));
+		if (t.hasRate())
+		{
+			p.add(kv("Rates", PanelText.rates(t.killsPerHour(), t.xpPerHour(), t.gpPerHour()), Color.WHITE));
+		}
+		p.add(kv("Tasks", t.getTasksFinished() + (t.getPointSamples() > 0 ? ", +" + Math.round(t.avgPoints()) + " points each" : "") + (t.getSkips() > 0 ? ", " + t.getSkips() + " skipped" : ""), DIM));
+		if (t.getBestKph() > 0)
+		{
+			long slack = t.getBestIdleMs() + t.getBestAwayMs();
+			p.add(kv("Best run", PanelText.rate(t.getBestKph()) + (slack >= 60_000L ? ", " + TaskTracker.formatDuration(slack) + " idle or away" : ""), DIM));
+		}
+		if (t.getCannonKph() > 0 && t.getPlainKph() > 0)
+		{
+			p.add(kv("Cannon", PanelText.rate(t.getCannonKph()) + ", " + PanelText.rate(t.getPlainKph()) + " without", DIM));
+		}
+		if (t.getSuperiors() > 0)
+		{
+			p.add(kv("Superiors", Integer.toString(t.getSuperiors()), DIM));
+		}
+		if (t.getDrops() != null && !t.getDrops().isEmpty())
+		{
+			List<String> bits = new ArrayList<>();
+			for (Map.Entry<String, long[]> e : t.getDrops().entrySet())
+			{
+				long[] m = e.getValue();
+				if (m != null && m.length >= 3 && m[0] > 0)
+				{
+					bits.add(e.getKey() + " x" + m[0] + (m[2] > 0 ? ", " + when(m[2]) : ""));
+				}
+			}
+			if (!bits.isEmpty())
+			{
+				p.add(kv("Rare drops", String.join("; ", bits), DIM));
+			}
+		}
+		if (t.getSpots() != null && !t.getSpots().isEmpty())
+		{
+			p.add(gap(6));
+			p.add(caption("Spots", DIM));
+			p.add(gap(2));
+			for (Map.Entry<String, TaskStats.SpotStats> e : t.getSpots().entrySet())
+			{
+				TaskStats.SpotStats sp = e.getValue();
+				p.add(wrap(e.getKey(), Color.WHITE));
+				p.add(wrap(PanelText.kills(sp.kills) + (sp.hasRate() ? ", " + PanelText.rate(sp.killsPerHour()) + ", " + PanelText.gp(Math.round(sp.gpPerHour())) + " gp/h" : ""), DIM));
+				p.add(gap(2));
+			}
+		}
+		List<TaskHistory.LootItem> drops = history.lootForTask(t.getKey(), 10);
+		if (!drops.isEmpty())
+		{
+			p.add(gap(6));
+			p.add(caption("Best drops", DIM));
+			p.add(gap(3));
+			p.add(itemGrid(drops, names, false));
+		}
+		return p;
+	}
+
+	private static String levelName(TaskHistory.LevelRecord r)
+	{
+		return r.level > Experience.MAX_REAL_LEVEL ? "Virtual " + r.level : "Level " + r.level;
 	}
 
 	private static List<TaskHistory.LootItem> toItems(List<long[]> raw)
@@ -1094,77 +1557,87 @@ public class SlayerSuitePanel extends PluginPanel
 		return items;
 	}
 
-	private JPanel allTimeCard(TaskHistory.LootSummary sum)
+	/** The four numbers every loot card opens with. */
+	private static JPanel lootTiles(long kills, long activeMs, long loot, long missed)
 	{
-		JPanel p = card(null, false);
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		List<String[]> cells = new ArrayList<>();
-		cells.add(new String[]{"kills", Long.toString(sum.getLifeKills())});
-		cells.add(new String[]{"time", sum.getLifeMs() > 60_000L ? TaskTracker.formatDuration(sum.getLifeMs()) : "--"});
-		cells.add(new String[]{"loot", TripMath.formatK(sum.getLifeValue())});
-		cells.add(new String[]{"left", TripMath.formatK(sum.getLifeMissedValue())});
-		p.add(tiles(cells));
+		List<Cell> cells = new ArrayList<>();
+		cells.add(new Cell("kills", PanelText.count(kills)));
+		cells.add(new Cell("time", PanelText.time(activeMs)).tip("Time spent killing. Breaks are not counted."));
+		cells.add(new Cell("loot", PanelText.gp(loot)).tip("Value of what you picked up."));
+		cells.add(new Cell("missed", PanelText.gp(missed)).tip("Value of your drops left on the floor."));
+		return tiles(cells);
+	}
+
+	/** The picked-up drops and the missed ones as two grids, or one line when there are neither. */
+	private void drops(JPanel p, List<TaskHistory.LootItem> picked, List<TaskHistory.LootItem> left, Map<Integer, String> names, String pickedTitle, String leftTitle)
+	{
 		p.add(gap(6));
-		if (sum.getRecentItems().isEmpty())
+		if (picked.isEmpty() && left.isEmpty())
 		{
-			p.add(label("no drops picked up yet", FontManager.getRunescapeSmallFont(), DIM));
+			p.add(label("No drops yet", small(), DIM));
+			return;
 		}
-		else
+		if (!picked.isEmpty())
 		{
-			p.add(label("RECENT DROPS, BEST FIRST", FontManager.getRunescapeSmallFont(), DIM));
+			p.add(caption(pickedTitle, DIM));
 			p.add(gap(3));
-			p.add(itemGrid(sum.getRecentItems(), sum.getNames(), false));
+			p.add(itemGrid(picked, names, false));
 		}
-		if (!sum.getRecentMissed().isEmpty())
+		if (!left.isEmpty())
 		{
-			p.add(gap(6));
-			p.add(label("LEFT BEHIND RECENTLY", FontManager.getRunescapeSmallFont(), MISSED));
+			if (!picked.isEmpty())
+			{
+				p.add(gap(6));
+			}
+			p.add(caption(leftTitle, MISSED));
 			p.add(gap(3));
-			p.add(itemGrid(sum.getRecentMissed(), sum.getNames(), true));
+			p.add(itemGrid(left, names, true));
 		}
-		return p;
 	}
 
 	/** Item sprites with their stack size, the value under each, five to a row. */
 	private JPanel itemGrid(List<TaskHistory.LootItem> items, Map<Integer, String> names, boolean leftBehind)
 	{
-		JPanel g = new JPanel(new GridLayout(0, 5, 4, 4));
-		g.setOpaque(false);
-		g.setAlignmentX(LEFT_ALIGNMENT);
-		g.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
+		JPanel g = new Row(new GridLayout(0, 5, 2, 4));
 		for (TaskHistory.LootItem li : items)
 		{
 			JPanel cell = new JPanel();
 			cell.setLayout(new BoxLayout(cell, BoxLayout.Y_AXIS));
-			cell.setBackground(TILE_BG);
-			cell.setBorder(BorderFactory.createEmptyBorder(3, 2, 3, 2));
-			JLabel ic = new JLabel();
+			cell.setOpaque(false);
+			int q = (int) Math.min(li.getQuantity(), Integer.MAX_VALUE);
+			JLabel ic = sprite(li.getId(), q, q > 1);
 			ic.setAlignmentX(CENTER_ALIGNMENT);
 			ic.setHorizontalAlignment(SwingConstants.CENTER);
-			try
-			{
-				int q = (int) Math.min(li.getQuantity(), Integer.MAX_VALUE);
-				net.runelite.client.util.AsyncBufferedImage img = itemManager.getImage(li.getId(), q, q > 1);
-				if (img != null)
-				{
-					img.addTo(ic);
-				}
-			}
-			catch (RuntimeException ignored)
-			{
-				// no sprite
-			}
-			JLabel v = new JLabel(TripMath.formatK(li.getValue()), SwingConstants.CENTER);
-			v.setFont(FontManager.getRunescapeSmallFont());
-			v.setForeground(leftBehind ? MISSED : new Color(232, 180, 60));
+			JLabel v = new JLabel(PanelText.gp(li.getValue()), SwingConstants.CENTER);
+			v.setFont(small());
+			v.setForeground(leftBehind ? MISSED : GOLD);
 			v.setAlignmentX(CENTER_ALIGNMENT);
 			String name = names.get(li.getId());
-			cell.setToolTipText((name == null ? "Item " + li.getId() : name) + (li.getQuantity() > 1 ? " x " + String.format("%,d", li.getQuantity()) : "") + ", " + String.format("%,d", li.getValue()) + " gp" + (leftBehind ? ", left on the floor" : ""));
 			cell.add(ic);
 			cell.add(v);
+			tip(cell, (name == null ? "Item " + li.getId() : name) + (li.getQuantity() > 1 ? " x " + String.format("%,d", li.getQuantity()) : "") + ", " + String.format("%,d", li.getValue()) + " gp" + (leftBehind ? ", left on the floor" : ""));
 			g.add(cell);
 		}
 		return g;
+	}
+
+	/** An item's sprite as a label; empty when the client has none to give. */
+	private JLabel sprite(int itemId, int quantity, boolean stackable)
+	{
+		JLabel label = new JLabel();
+		try
+		{
+			AsyncBufferedImage img = itemManager.getImage(itemId, quantity, stackable);
+			if (img != null)
+			{
+				img.addTo(label);
+			}
+		}
+		catch (RuntimeException ignored)
+		{
+			// no sprite
+		}
+		return label;
 	}
 
 	/** "today 14:02", "yesterday 09:10" or "12 Oct". */
@@ -1189,814 +1662,275 @@ public class SlayerSuitePanel extends PluginPanel
 		return Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern("d MMM"));
 	}
 
-	/** Where the loop guide is taking you now, with the distance and the next move. */
-	private JPanel loopCard()
+	// ================================================================ pieces
+
+	private static Font small()
 	{
-		JPanel p = card(null, false);
+		return FontManager.getRunescapeSmallFont();
+	}
+
+	private static Font bold()
+	{
+		return FontManager.getRunescapeBoldFont();
+	}
+
+	/** A panel that lies left in its column, as wide as the column and no taller than it needs. Its layout may depend on its width, so a new width asks for another pass. */
+	private static class Row extends JPanel
+	{
+		Row(LayoutManager layout)
+		{
+			super(layout);
+			setOpaque(false);
+			setAlignmentX(LEFT_ALIGNMENT);
+		}
+
+		@Override
+		public Dimension getMaximumSize()
+		{
+			return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+		}
+
+		@Override
+		public void setBounds(int x, int y, int width, int height)
+		{
+			boolean reflow = width != getWidth() && (getLayout() instanceof Flow || getLayout() instanceof Ends);
+			super.setBounds(x, y, width, height);
+			if (reflow)
+			{
+				revalidate();
+			}
+		}
+	}
+
+	private static JPanel column()
+	{
+		JPanel p = new Row(null);
 		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		p.add(wrap(advisor.loopText(), Color.WHITE, FontManager.getRunescapeBoldFont()));
-		p.add(gap(4));
-		if (advisor.isArrived())
-		{
-			p.add(dotRow(OK, "You are there", null, false));
-		}
-		else
-		{
-			int dist = advisor.cachedDistance();
-			if (dist >= 0)
-			{
-				p.add(kv("Distance", TripMath.formatK(dist) + " tiles " + compassWord(advisor.cachedDirection()) + ", pinned on the map", DIM));
-			}
-			String step = advisor.getNextStep();
-			if (step != null && !step.isEmpty())
-			{
-				p.add(gap(6));
-				p.add(callout("Next", step));
-			}
-		}
-		p.add(gap(4));
-		p.add(wrap("Switch this off or change it under Spots and travel, After a task.", DIM));
 		return p;
 	}
 
-	// ---------------------------------------------------------------- task card
-
-	private JPanel taskCard(TaskRecord rec)
+	private static JPanel card(boolean chosen)
 	{
-		JPanel p = card(null, false);
+		JPanel p = new JPanel();
 		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		if (!tracker.hasTask())
-		{
-			p.add(label("No slayer task", FontManager.getRunescapeBoldFont(), Color.WHITE));
-			p.add(wrap("Get an assignment and this panel fills in: where to go for your account, how to get there, and your history.", DIM));
-			return p;
-		}
-		String name = rec != null ? rec.title() : cap(tracker.getTaskName());
-		JPanel head = new JPanel(new BorderLayout(8, 0));
-		head.setOpaque(false);
-		head.setAlignmentX(LEFT_ALIGNMENT);
-		if (rec != null && rec.getIconItemId() != null)
-		{
-			JLabel iconLabel = new JLabel();
-			try
-			{
-				net.runelite.client.util.AsyncBufferedImage img = itemManager.getImage(rec.getIconItemId(), 1, false);
-				if (img != null)
-				{
-					img.addTo(iconLabel);
-				}
-			}
-			catch (RuntimeException ignored)
-			{
-				// no icon
-			}
-			head.add(iconLabel, BorderLayout.WEST);
-		}
-		head.add(wrap(name, Color.WHITE, FontManager.getRunescapeBoldFont().deriveFont(16f)), BorderLayout.CENTER);
-		p.add(head);
-		// slaying mode as a small tag plus the reason, not a sentence
-		String desc = mode.describe();
-		String reason = desc.contains("(") && desc.endsWith(")") ? desc.substring(desc.indexOf('(') + 1, desc.length() - 1) : desc.replace("Slaying mode: ", "");
-		JPanel modeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-		modeRow.setOpaque(false);
-		modeRow.setAlignmentX(LEFT_ALIGNMENT);
-		modeRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 18));
-		modeRow.add(tag(mode.active() ? "slaying" : "dormant", mode.active() ? OK : DIM));
-		modeRow.add(label(reason, FontManager.getRunescapeSmallFont(), DIM));
-		p.add(modeRow);
-		p.add(gap(6));
-
-		int remaining = tracker.getRemaining();
-		int initial = Math.max(tracker.getInitial(), remaining);
-		JProgressBar bar = new JProgressBar(0, Math.max(initial, 1));
-		bar.setValue(Math.max(0, initial - remaining));
-		bar.setStringPainted(true);
-		bar.setString(remaining + " left of " + initial);
-		bar.setFont(FontManager.getRunescapeSmallFont());
-		bar.setForeground(new Color(80, 150, 80));
-		bar.setBackground(new Color(50, 50, 50));
-		bar.setBorder(BorderFactory.createEmptyBorder());
-		bar.setPreferredSize(new Dimension(WRAP + 10, 18));
-		bar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 18));
-		bar.setAlignmentX(LEFT_ALIGNMENT);
-		p.add(bar);
-		p.add(gap(6));
-
-		// the four numbers that matter, as tiles
-		long eta = tracker.etaMillis();
-		List<String[]> cells = new ArrayList<>();
-		cells.add(new String[]{tracker.isEtaFromHistory() ? "eta (hist)" : "eta", eta < 0 ? "--" : TaskTracker.formatDuration(eta)});
-		cells.add(new String[]{"rate", tracker.effectiveKph() > 0 ? Math.round(tracker.effectiveKph()) + "/h" : "--"});
-		if (tracker.getSlayerPoints() > 0)
-		{
-			cells.add(new String[]{"points", String.format("%,d", tracker.getSlayerPoints())});
-			cells.add(new String[]{"streak", Integer.toString(tracker.getTaskStreak())});
-		}
-		p.add(tiles(cells));
-		p.add(gap(6));
-
-		// how to fight it: aligned label / value rows
-		if (rec != null)
-		{
-			if (rec.getStyle() != null)
-			{
-				p.add(kv("Style", rec.getStyle(), Color.WHITE));
-			}
-			if (!rec.getSuperiors().isEmpty())
-			{
-				p.add(kv("Superior", rec.getSuperiors().get(0), Color.WHITE));
-			}
-			if (rec.getSlayerLevel() != null && rec.getSlayerLevel() > 1)
-			{
-				p.add(kv("Needs", rec.getSlayerLevel() + " Slayer" + (rec.getOtherRequirements() != null ? ", " + rec.getOtherRequirements() : ""), DIM));
-			}
-		}
-		TaskModifier mod = tracker.getModifier();
-		if (mod.present())
-		{
-			p.add(kv("Bonus", mod.label(), bonusColour(mod)));
-			if (mod.getKind() == TaskModifier.Kind.SUPERIOR_CHANCE && rec != null && rec.getSlayerLevel() != null)
-			{
-				int req = rec.getSlayerLevel();
-				p.add(kv("Per superior", "heart or gem " + SuperiorMath.odds(SuperiorMath.heartOrGem(req, mod.getValue())) + ", any unique " + SuperiorMath.odds(SuperiorMath.anyUnique(req, mod.getValue()))
-					+ " (plain " + SuperiorMath.odds(SuperiorMath.heartOrGem(req, 0)) + " and " + SuperiorMath.odds(SuperiorMath.anyUnique(req, 0)) + ")", DIM));
-			}
-		}
-		if (tracker.getGameTask() != null && tracker.rollChance() > 0)
-		{
-			p.add(kv("Rolled", Math.round(tracker.rollChance() * 100) + "% by " + com.slayersuite.task.GameTaskTable.masterName(tracker.getGameTask().getMasterId()), DIM));
-		}
-		TaskHistory.PointsSummary ps = history.getPointsSummary();
-		if (ps != null)
-		{
-			for (String tip : ps.getTips())
-			{
-				p.add(dotRow(INFO, tip, null, true));
-			}
-		}
-
-		// gear checklist: a dot per item, status on the right
-		List<Missing> missing = readiness.getMissing();
-		if (rec != null)
-		{
-			ItemGroups items = dataset.getItems();
-			boolean any = false;
-			for (ItemRule rule : rec.allRules())
-			{
-				if (rule.getAnyOf() == null || rule.getAnyOf().isEmpty())
-				{
-					continue;
-				}
-				if (!any)
-				{
-					p.add(gap(6));
-					any = true;
-				}
-				boolean have = items.anySatisfied(rule.getAnyOf(), readiness.heldNames());
-				String held = items.heldName(rule.getAnyOf(), readiness.heldNames());
-				String txt = have ? (held == null ? items.describe(rule.getAnyOf()) : held) : items.describe(rule.getAnyOf());
-				Color c = have ? OK : rule.isRequired() ? BAD : WARN;
-				p.add(dotRow(c, txt, have ? "have" : rule.isRequired() ? "missing" : "bring", false));
-			}
-			for (Missing m : missing)
-			{
-				if (m.getLabel().startsWith("Food") || m.getLabel().startsWith("Prayer") || m.getLabel().startsWith("Cannon") || m.getLabel().startsWith("Leave") || m.getLabel().startsWith("Dwarf"))
-				{
-					if (!any)
-					{
-						p.add(gap(6));
-						any = true;
-					}
-					p.add(dotRow(m.isRequired() ? BAD : WARN, m.getLabel(), m.isRequired() ? "missing" : "bring", false));
-				}
-			}
-			com.slayersuite.trip.TripTracker.Projection proj = trip.getProjection();
-			if (proj != null && proj.getKillsUntilDry() >= 0 && proj.getShortfall() == 0)
-			{
-				if (!any)
-				{
-					p.add(gap(6));
-				}
-				p.add(dotRow(OK, "Supplies last the task", "ok", false));
-			}
-		}
-		return p;
-	}
-
-	// ---------------------------------------------------------------- supplies
-
-	private JPanel suppliesCard(com.slayersuite.trip.TripTracker.Projection proj)
-	{
-		JPanel sc = card(null, false);
-		sc.setLayout(new BoxLayout(sc, BoxLayout.Y_AXIS));
-		int remaining = tracker.getRemaining();
-		if (proj.getKillsUntilDry() >= 0)
-		{
-			boolean shortfall = proj.getShortfall() > 0;
-			sc.add(wrap(shortfall ? "Bank after this trip" : "Enough for the task", shortfall ? WARN : OK, FontManager.getRunescapeBoldFont()));
-			boolean plural = proj.getLimitingResource().endsWith("s");
-			sc.add(wrap(shortfall ? cap(proj.getLimitingResource()) + (plural ? " run out " : " runs out ") + proj.getShortfall() + " kills early"
-				: cap(proj.getLimitingResource()) + (plural ? " go first, after ~" : " goes first, after ~") + proj.getKillsUntilDry() + " kills", DIM));
-			sc.add(gap(8));
-		}
-		for (com.slayersuite.trip.TripTracker.Resource r : proj.getResources())
-		{
-			long lasts = r.getLastsKills();
-			Color c = lasts < 0 ? DIM : lasts >= remaining ? OK : WARN;
-			JPanel row = new JPanel(new BorderLayout(6, 0));
-			row.setOpaque(false);
-			row.setAlignmentX(LEFT_ALIGNMENT);
-			row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 18));
-			row.add(label(r.getName(), FontManager.getRunescapeBoldFont(), Color.WHITE), BorderLayout.WEST);
-			row.add(label(lasts < 0 ? "" : "~" + lasts + " kills", FontManager.getRunescapeBoldFont(), c), BorderLayout.EAST);
-			sc.add(row);
-			sc.add(wrap(r.getHave() + "   " + r.getRate(), DIM));
-			if (lasts >= 0 && remaining > 0)
-			{
-				sc.add(gap(2));
-				sc.add(miniBar(Math.min(1.0, lasts / (double) remaining), c));
-			}
-			sc.add(gap(6));
-		}
-		if (proj.isFromHistory())
-		{
-			sc.add(label("rates from your history until five kills this session", FontManager.getRunescapeSmallFont(), DIM));
-		}
-		return sc;
-	}
-
-	private static JComponent factLine(String k, String v, Color c)
-	{
-		JPanel row = new JPanel(new BorderLayout(6, 0));
-		row.setOpaque(false);
-		row.setAlignmentX(LEFT_ALIGNMENT);
-		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-		JLabel key = label(k, FontManager.getRunescapeSmallFont(), DIM);
-		key.setVerticalAlignment(SwingConstants.TOP);
-		row.add(key, BorderLayout.WEST);
-		row.add(wrap(v, c), BorderLayout.CENTER);
-		return row;
-	}
-
-	private void fact(JPanel grid, String k, String v, Color c)
-	{
-		JPanel cell = new JPanel(new BorderLayout(4, 0));
-		cell.setOpaque(false);
-		JLabel key = label(k, FontManager.getRunescapeSmallFont(), DIM);
-		JLabel val = label(v, FontManager.getRunescapeSmallFont(), c);
-		cell.add(key, BorderLayout.WEST);
-		cell.add(val, BorderLayout.CENTER);
-		grid.add(cell);
-	}
-
-	// ---------------------------------------------------------------- filters
-
-	private JPanel filterChips()
-	{
-		JPanel p = new JPanel(new GridLayout(3, 2, 4, 4));
-		p.setBackground(BG);
+		p.setBackground(chosen ? CARD_CHOSEN : CARD);
+		p.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 3, 0, 0, chosen ? ACCENT : CARD), BorderFactory.createEmptyBorder(7, 8, 7, 8)));
 		p.setAlignmentX(LEFT_ALIGNMENT);
-		p.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
-		p.add(chip("Cannon", "filterCannon", config.filterCannon()));
-		p.add(chip("Multi", "filterMulti", config.filterMulti()));
-		p.add(chip("Safespot", "filterSafespot", config.filterSafespot()));
-		p.add(chip("No wild", "filterNoWilderness", config.filterNoWilderness()));
-		p.add(chip("Hide locked", "hideLocked", config.hideLocked()));
-		p.add(chip("Auto pin", "autoDestination", config.autoDestination()));
+		p.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
 		return p;
 	}
 
-	private JToggleButton chip(String text, String key, boolean on)
+	private static JComponent title(String text)
 	{
-		JToggleButton b = new JToggleButton(text, on);
-		b.setFont(FontManager.getRunescapeSmallFont());
-		b.setFocusPainted(false);
-		b.setMargin(new Insets(2, 4, 2, 4));
-		b.setBorder(BorderFactory.createLineBorder(on ? ACCENT : TAG_BG, on ? 2 : 1));
-		b.setBackground(CARD);
-		b.setForeground(on ? ACCENT : DIM);
-		b.setOpaque(true);
-		b.setContentAreaFilled(true);
-		b.addItemListener(e ->
-		{
-			boolean sel = b.isSelected();
-			b.setForeground(sel ? ACCENT : DIM);
-			b.setBorder(BorderFactory.createLineBorder(sel ? ACCENT : TAG_BG, sel ? 2 : 1));
-			configManager.setConfiguration(SlayerSuiteConfig.GROUP, key, sel);
-		});
-		return b;
+		return title(text, null, null);
 	}
 
-	// ---------------------------------------------------------------- spot cards
-
-	private JPanel spotCard(ScoredLocation s, boolean first)
+	/** A section title, with a quiet note at the other end of the line and a tooltip when there is more to say. */
+	private static JComponent title(String text, String note, String tip)
 	{
-		LocationRecord l = s.getLocation();
-		boolean chosen = Advisor.sameLocation(l, advisor.getDestination());
-		boolean here = Advisor.sameLocation(l, tracker.getCurrentLocation());
-		JPanel p = card(null, chosen);
-		p.setLayout(new BorderLayout(6, 0));
-
-		JPanel lines = new JPanel();
-		lines.setLayout(new BoxLayout(lines, BoxLayout.Y_AXIS));
-		lines.setOpaque(false);
-
-		JPanel titleRow = tagRow();
-		lines.add(wrap(l.getName(), s.isLocked() ? BAD : Color.WHITE, FontManager.getRunescapeBoldFont()));
-		if (here)
+		JPanel row = new Row(new Ends(6));
+		row.setBorder(BorderFactory.createEmptyBorder(2, 2, 4, 2));
+		row.add(label(text.toUpperCase(), small(), ACCENT));
+		if (note != null && !note.isEmpty())
 		{
-			titleRow.add(tag("you are here", OK));
+			row.add(label(note, small(), DIM));
 		}
-		else if (chosen)
-		{
-			titleRow.add(tag("pinned", INFO));
-		}
-		else if (first && !s.isLocked())
-		{
-			titleRow.add(tag("best for you", ACCENT));
-		}
-		if (s.isLocked())
-		{
-			titleRow.add(tag("locked", BAD));
-		}
-		if (s.isWilderness())
-		{
-			titleRow.add(tag("Wilderness", WARN));
-		}
-		lines.add(titleRow);
-
-		JPanel flags = tagRow();
-		TaskRecord rec = tracker.getRecord();
-		if (Boolean.TRUE.equals(l.getCannon()))
-		{
-			flags.add(tag(rec != null && rec.cannonImmune() ? "cannon: immune" : "cannon", rec != null && rec.cannonImmune() ? WARN : DIM));
-		}
-		else if (Boolean.FALSE.equals(l.getCannon()))
-		{
-			flags.add(tag("no cannon", DIM));
-		}
-		if (l.getMulticombat() != null)
-		{
-			flags.add(tag(l.getMulticombat() ? "multi" : "single", DIM));
-		}
-		if (Boolean.TRUE.equals(l.getSafespot()))
-		{
-			flags.add(tag("safespot", DIM));
-		}
-		if (l.getSpawnCount() > 0)
-		{
-			flags.add(tag(l.getSpawnCount() + " spawns", DIM));
-		}
-		if (flags.getComponentCount() > 0)
-		{
-			lines.add(flags);
-		}
-
-		String travel = s.getTravel() != null ? "Via " + s.getTravel() : "No teleport you own";
-		if (s.getTravelSeconds() >= 0)
-		{
-			travel += ", " + LocationScorer.travelWords(s.getTravelSeconds()) + " from here";
-		}
-		for (String r : s.getReasons())
-		{
-			if (r.startsWith("needs"))
-			{
-				travel = cap(r);
-			}
-		}
-		lines.add(wrap(travel, s.isLocked() ? BAD : s.getTravel() != null ? OK : DIM));
-		if (s.getOwnRate() != null)
-		{
-			lines.add(wrap(s.getOwnRate(), INFO));
-		}
-		p.add(lines, BorderLayout.CENTER);
-
-		if (l.hasCoordinates() && !here)
-		{
-			JButton go = button(chosen ? "Unpin" : "Go");
-			go.addActionListener(e -> clientThread.invokeLater(() -> {
-				if (chosen)
-				{
-					advisor.clearDestination();
-				}
-				else
-				{
-					advisor.setDestination(l);
-				}
-			}));
-			JPanel east = new JPanel(new BorderLayout());
-			east.setOpaque(false);
-			east.add(go, BorderLayout.NORTH);
-			p.add(east, BorderLayout.EAST);
-		}
-		return p;
+		return tip(row, tip);
 	}
 
-	// ---------------------------------------------------------------- travel card
-
-	private JPanel travelCard(LocationRecord dest)
+	/** A small heading inside a card. */
+	private static JLabel caption(String text, Color color)
 	{
-		JPanel p = card(null, false);
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		p.add(wrap(dest.getName(), Color.WHITE, FontManager.getRunescapeBoldFont()));
-		boolean pinned = Advisor.sameLocation(dest, advisor.getDestination());
-		if (advisor.isArrived())
-		{
-			p.add(gap(4));
-			p.add(dotRow(OK, "You are there", null, false));
-		}
-		else
-		{
-			int dist = advisor.cachedDistance();
-			if (dist >= 0 && pinned)
-			{
-				p.add(kv("Distance", TripMath.formatK(dist) + " tiles " + compassWord(advisor.cachedDirection()) + ", pinned on the map", DIM));
-			}
-		}
-		String step = advisor.getNextStep();
-		if (step != null && !step.isEmpty() && pinned && !advisor.isArrived())
-		{
-			p.add(gap(6));
-			p.add(callout("Next", step));
-		}
-		List<TravelOption> options = advisor.cachedTravelOptions(dest);
-		p.add(gap(8));
-		if (options.isEmpty())
-		{
-			p.add(wrap("No travel notes for this spot yet.", DIM));
-		}
-		else
-		{
-			p.add(label("WAYS THERE", FontManager.getRunescapeSmallFont(), DIM));
-			p.add(gap(2));
-		}
-		List<String> unknown = new ArrayList<>();
-		for (TravelOption o : options)
-		{
-			if (o.getStatus().startsWith("not seen yet") || o.getStatus().startsWith("house not scanned"))
-			{
-				unknown.add(o.getLabel().replace("House: ", ""));
-				continue;
-			}
-			String hops = o.getHops() <= 1 ? "lands you there" : o.getHops() == 2 ? "short run" : "long run";
-			Color c = !o.isUsable() ? DIM : o.getStatus().startsWith("needs") || o.getStatus().contains("no quick") ? WARN : OK;
-			p.add(optionRow(c, o.getLabel(), hops, shortStatus(o.getStatus())));
-		}
-		if (!unknown.isEmpty())
-		{
-			boolean bank = !readiness.anythingRemembered();
-			boolean houseUnknown = !house.scanned();
-			String where = bank && houseUnknown ? "open your bank and stand in your house once" : bank ? "open your bank once" : "stand in your house once";
-			p.add(gap(2));
-			p.add(dotRow(WARN, "Not checked: " + String.join(", ", unknown), null, false));
-			p.add(wrap("    " + cap(where) + " and these fill in.", DIM));
-		}
-		p.add(gap(6));
-		p.add(dotRow(OK, "Routes are built in: doors, stairs, ladders, caves and the Agility shortcuts you can use, across the whole map.", null, true));
-		if (advisor.getDestination() != null)
-		{
-			p.add(gap(6));
-			JButton clear = button("Clear pin");
-			clear.addActionListener(e -> clientThread.invokeLater(advisor::clearDestination));
-			clear.setAlignmentX(LEFT_ALIGNMENT);
-			p.add(clear);
-		}
-		return p;
+		return label(text.toUpperCase(), small(), color);
 	}
 
-	/** The travel status as a two or three word tag. */
-	private static String shortStatus(String status)
+	private static JLabel label(String text, Font font, Color color)
 	{
-		if (status == null)
-		{
-			return "";
-		}
-		if (status.startsWith("seen in your bank"))
-		{
-			return "in bank";
-		}
-		if (status.contains("no quick way"))
-		{
-			return "no quick way home";
-		}
-		if (status.startsWith("fairy rings locked"))
-		{
-			return "locked";
-		}
-		if (status.startsWith("needs the "))
-		{
-			return status.substring("needs the ".length());
-		}
-		return status;
+		JLabel l = new JLabel(text);
+		l.setFont(font);
+		l.setForeground(color);
+		l.setAlignmentX(LEFT_ALIGNMENT);
+		return l;
 	}
 
-	// ---------------------------------------------------------------- history
-
-	/** Points, streak, the next bonuses, what a skip costs in tasks, and the blocks that would raise your rate. */
-	private JPanel pointsCard(TaskHistory.PointsSummary ps)
+	private static JComponent wrap(String text, Color color)
 	{
-		JPanel p = card(null, false);
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		List<String[]> cells = new ArrayList<>();
-		cells.add(new String[]{"points", String.format("%,d", ps.getPoints())});
-		cells.add(new String[]{"streak", Integer.toString(ps.getStreak())});
-		int mortimer = history.mortimerTasks();
-		if (mortimer > 0)
-		{
-			cells.add(new String[]{"Mortimer tasks", Integer.toString(mortimer)});
-		}
-		if (tracker.getModifier().getKind() == TaskModifier.Kind.POINTS)
-		{
-			cells.add(new String[]{"this task pays", "+" + tracker.getModifier().getValue()});
-		}
-		if (ps.getNextBonusPoints() > 0)
-		{
-			cells.add(new String[]{"task " + ps.getNextBonusTask(), "+" + ps.getNextBonusPoints()});
-		}
-		if (ps.getSkipPaybackTasks() > 0)
-		{
-			cells.add(new String[]{"skip costs", String.format("%.1f", ps.getSkipPaybackTasks()) + " tasks"});
-		}
-		p.add(tiles(cells));
-		int gained = tracker.getPointsAtSessionStart() > 0 ? tracker.getSlayerPoints() - tracker.getPointsAtSessionStart() : 0;
-		if (gained != 0)
-		{
-			p.add(gap(4));
-			p.add(label((gained > 0 ? "+" : "") + gained + " this session", FontManager.getRunescapeSmallFont(), gained > 0 ? OK : MISSED));
-		}
-		if (ps.getBigPoints() > 0)
-		{
-			int left = ps.getBigTask() - ps.getStreak();
-			String when = ps.getMsPerTask() > 0 ? ", about " + TaskTracker.formatDuration(left * ps.getMsPerTask()) + " of slaying at your pace" : "";
-			p.add(gap(4));
-			p.add(kv("Milestone", "task " + ps.getBigTask() + " pays +" + ps.getBigPoints() + " at " + ps.getMaster() + ": " + left + (left == 1 ? " task" : " tasks") + when, Color.WHITE));
-		}
-		TaskHistory.LootSummary sum = history.lootSummary();
-		long spent = sum.getSkipPoints() + sum.getBlockPoints() + sum.getOtherPoints();
-		if (spent > 0)
-		{
-			List<String> parts = new ArrayList<>();
-			if (sum.getSkips() > 0)
-			{
-				parts.add(sum.getSkipPoints() + " on " + sum.getSkips() + (sum.getSkips() == 1 ? " skip" : " skips"));
-			}
-			if (sum.getBlocks() > 0)
-			{
-				parts.add(sum.getBlockPoints() + " on " + sum.getBlocks() + (sum.getBlocks() == 1 ? " block" : " blocks"));
-			}
-			if (sum.getOtherPoints() > 0)
-			{
-				parts.add(sum.getOtherPoints() + " at the shop");
-			}
-			p.add(kv("Spent", String.join(", ", parts), DIM));
-		}
-		if (!ps.getBlocks().isEmpty())
-		{
-			p.add(gap(6));
-			p.add(label("WORTH BLOCKING FOR YOU", FontManager.getRunescapeSmallFont(), DIM));
-			p.add(gap(2));
-			for (TaskHistory.BlockRow b : ps.getBlocks())
-			{
-				JPanel row = new JPanel(new BorderLayout(6, 0));
-				row.setOpaque(false);
-				row.setAlignmentX(LEFT_ALIGNMENT);
-				row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 18));
-				row.add(label(b.getName(), FontManager.getRunescapeBoldFont(), Color.WHITE), BorderLayout.WEST);
-				row.add(label("+" + Math.round(b.getGainPct()) + "% xp/h", FontManager.getRunescapeBoldFont(), OK), BorderLayout.EAST);
-				p.add(row);
-				p.add(wrap(Math.round(b.getShare() * 100) + "% of " + ps.getMaster() + "'s rolls, " + TripMath.formatK(Math.round(b.getXpPerHour())) + " xp/h for you vs " + TripMath.formatK(Math.round(ps.getMedianXpPerHour())) + " median", DIM));
-			}
-			p.add(wrap("A block costs 100 points and assumes the task is not blocked already.", DIM));
-		}
-		if (tracker.isStorageUnlocked())
-		{
-			p.add(gap(4));
-			p.add(label("task storage unlocked: a stored task keeps its numbers here", FontManager.getRunescapeSmallFont(), DIM));
-		}
-		return p;
+		return wrap(text, color, small());
 	}
 
-	private JPanel historyCard()
+	/** Text that wraps to whatever width the layout gives it; no measuring, so it can never clip. */
+	private static JComponent wrap(String text, Color color, Font font)
 	{
-		JPanel p = card(null, false);
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		List<TaskStats> all = history.all();
-		TaskStats cur = history.snapshot();
-		if (cur != null)
-		{
-			all.removeIf(t -> t.getKey() != null && t.getKey().equals(cur.getKey()));
-			all.add(0, cur);
-		}
-		all.sort((a, b) -> Long.compare(b.getLastSeen(), a.getLastSeen()));
-		if (!history.getLastReport().isEmpty())
-		{
-			JButton copy = button("Copy last task report");
-			copy.setToolTipText(history.getLastReport());
-			copy.addActionListener(e ->
-			{
-				if (history.copyLastReport())
-				{
-					copy.setText("Copied");
-				}
-			});
-			copy.setAlignmentX(LEFT_ALIGNMENT);
-			p.add(copy);
-			p.add(gap(6));
-		}
-		if (all.isEmpty())
-		{
-			p.add(label("nothing recorded yet", FontManager.getRunescapeSmallFont(), DIM));
-			return p;
-		}
-		int shown = 0;
-		for (TaskStats t : all)
-		{
-			if (shown++ == 10)
-			{
-				p.add(wrap((all.size() - 10) + " more tasks recorded.", DIM));
-				break;
-			}
-			boolean isCur = cur != null && t.getKey() != null && t.getKey().equals(cur.getKey());
-			JPanel row = new JPanel();
-			row.setLayout(new BoxLayout(row, BoxLayout.Y_AXIS));
-			row.setOpaque(false);
-			row.setAlignmentX(LEFT_ALIGNMENT);
-			row.setBorder(BorderFactory.createEmptyBorder(2, 0, 3, 0));
-			row.add(wrap((t.getName() == null ? t.getKey() : t.getName()) + "  " + t.getTasksFinished() + " done" + (isCur ? ", current" : ""), isCur ? OK : Color.WHITE, FontManager.getRunescapeBoldFont()));
-			String stats = t.hasRate()
-				? Math.round(t.killsPerHour()) + " kills/h   " + TripMath.formatK(Math.round(t.xpPerHour())) + " xp/h   " + TripMath.formatK(Math.round(t.gpPerHour())) + " gp/h"
-				: t.getKills() + " kills so far, no rate yet";
-			row.add(wrap(stats, DIM));
-			String pts = t.getPointSamples() > 0
-				? "+" + Math.round(t.avgPoints()) + " points per task (" + t.getPointSamples() + " recorded)"
-				: "points per task: not recorded yet";
-			if (t.getSkips() > 0 || t.getBlocks() > 0)
-			{
-				pts += "   skipped " + t.getSkips() + "x" + (t.getBlocks() > 0 ? ", blocked" : "") + ", " + t.getPointsSpent() + " pts";
-			}
-			row.add(wrap(pts, t.getPointSamples() > 0 ? WARN : DIM));
-			if (t.getBestKph() > 0 || t.getCannonKph() > 0 || t.getSuperiors() > 0)
-			{
-				List<String> bits = new ArrayList<>();
-				if (t.getBestKph() > 0)
-				{
-					bits.add("best run " + Math.round(t.getBestKph()) + "/h");
-				}
-				if (t.getCannonKph() > 0 && t.getPlainKph() > 0)
-				{
-					bits.add("cannon " + Math.round(t.getCannonKph()) + "/h vs " + Math.round(t.getPlainKph()) + "/h");
-				}
-				if (t.getSuperiors() > 0)
-				{
-					bits.add(t.getSuperiors() + (t.getSuperiors() == 1 ? " superior" : " superiors"));
-				}
-				row.add(wrap(String.join("   ", bits), DIM));
-			}
-			p.add(row);
-		}
-		return p;
+		JTextArea a = new JTextArea(text == null ? "" : text);
+		a.setLineWrap(true);
+		a.setWrapStyleWord(true);
+		a.setEditable(false);
+		a.setFocusable(false);
+		a.setOpaque(false);
+		a.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
+		a.setFont(font);
+		a.setForeground(color);
+		a.setAlignmentX(LEFT_ALIGNMENT);
+		a.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
+		return a;
 	}
 
-	private JPanel testCard()
+	/** Puts one tooltip on a piece and on everything inside it that has none, so it shows wherever the mouse rests. */
+	private static <T extends JComponent> T tip(T c, String text)
 	{
-		JPanel p = card(null, false);
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		p.add(wrap("Fires the real display without touching your history.", DIM));
-		JPanel row = new JPanel(new GridLayout(3, 2, 4, 4));
-		row.setOpaque(false);
-		row.setAlignmentX(LEFT_ALIGNMENT);
-		String task = tracker.hasTask() ? tracker.getTaskName() : "Test task";
-		JButton done = button("Task complete");
-		done.addActionListener(e -> clientThread.invokeLater(() -> eventBus.post(new com.slayersuite.task.TaskFinished(task, 20, 12, true))));
-		JButton sup = button("Superior");
-		sup.addActionListener(e -> clientThread.invokeLater(tracker::testSuperior));
-		JButton alert = button("Critical alert");
-		alert.addActionListener(e -> clientThread.invokeLater(alerts::testAlert));
-		JButton sound = button("Sound only");
-		sound.addActionListener(e -> sounds.play(com.slayersuite.sounds.SoundPlayer.Sound.TASK_DONE, config.soundVolume()));
-		JButton level = button("Level up");
-		level.addActionListener(e -> clientThread.invokeLater(history::testLevelUp));
-		row.add(done);
-		row.add(sup);
-		row.add(level);
-		row.add(alert);
-		row.add(sound);
-		p.add(gap(4));
-		p.add(row);
-		return p;
+		String shown = PanelText.tooltip(text);
+		if (shown == null)
+		{
+			return c;
+		}
+		if (c.getToolTipText() == null)
+		{
+			c.setToolTipText(shown);
+		}
+		for (Component k : c.getComponents())
+		{
+			if (k instanceof JComponent)
+			{
+				tip((JComponent) k, shown);
+			}
+		}
+		return c;
 	}
 
-	// ================================================================ widgets
+	/** One number on a tile: the value, the word under it, and when asked a quiet line below and a tooltip. */
+	private static final class Cell
+	{
+		private final String key;
+		private final String value;
+		private String note;
+		private String tip;
 
-	// ---------------------------------------------------------------- widgets
+		Cell(String key, String value)
+		{
+			this.key = key;
+			this.value = value;
+		}
+
+		Cell note(String text)
+		{
+			note = text;
+			return this;
+		}
+
+		Cell tip(String text)
+		{
+			tip = text;
+			return this;
+		}
+	}
 
 	/** A row of small tiles: big value, tiny label under it. */
-	private static JPanel tiles(List<String[]> cells)
+	private static JPanel tiles(List<Cell> cells)
 	{
-		JPanel g = new JPanel(new GridLayout(1, Math.max(1, cells.size()), 4, 0));
-		g.setOpaque(false);
-		g.setAlignmentX(LEFT_ALIGNMENT);
-		g.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
-		for (String[] c : cells)
+		JPanel g = new Row(new TileLayout(4));
+		for (Cell c : cells)
 		{
 			JPanel t = new JPanel();
 			t.setLayout(new BoxLayout(t, BoxLayout.Y_AXIS));
 			t.setBackground(TILE_BG);
 			t.setBorder(BorderFactory.createEmptyBorder(3, 2, 3, 2));
-			JLabel val = new JLabel(c[1], SwingConstants.CENTER);
-			val.setFont(FontManager.getRunescapeBoldFont());
-			val.setForeground(Color.WHITE);
-			val.setAlignmentX(CENTER_ALIGNMENT);
-			JLabel key = new JLabel(c[0].toUpperCase(), SwingConstants.CENTER);
-			key.setFont(FontManager.getRunescapeSmallFont());
-			key.setForeground(DIM);
-			key.setAlignmentX(CENTER_ALIGNMENT);
-			t.add(val);
-			t.add(key);
-			g.add(t);
+			t.add(centred(c.value, bold(), Color.WHITE));
+			t.add(centred(c.key.toUpperCase(), small(), DIM));
+			if (c.note != null)
+			{
+				t.add(centred(c.note, small(), DIM));
+			}
+			g.add(tip(t, c.tip));
 		}
 		return g;
 	}
 
-	/** Dim label in a fixed column, value beside it, so rows line up. */
-	/** Gold for points, violet for the superior table, blue for xp, amber for clues, white for a longer or shorter task. */
-	private static Color bonusColour(TaskModifier mod)
+	private static JLabel centred(String text, Font font, Color color)
 	{
-		switch (mod.getKind())
-		{
-			case POINTS: return Palette.GOLD;
-			case SUPERIOR_CHANCE: return Palette.SUPERIOR_GLOW;
-			case XP_BOOST: return INFO;
-			case CLUES: return WARN;
-			default: return Color.WHITE;
-		}
+		JLabel l = new JLabel(text, SwingConstants.CENTER);
+		l.setFont(font);
+		l.setForeground(color);
+		l.setAlignmentX(CENTER_ALIGNMENT);
+		return l;
 	}
 
 	private static JComponent kv(String k, String v, Color c)
 	{
-		JPanel row = new JPanel(new BorderLayout(6, 0));
-		row.setOpaque(false);
-		row.setAlignmentX(LEFT_ALIGNMENT);
-		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-		JLabel key = label(k, FontManager.getRunescapeSmallFont(), DIM);
-		key.setPreferredSize(new Dimension(58, 16));
+		return kv(k, v, c, null);
+	}
+
+	/** Dim label in a fixed column, value beside it, so rows line up. */
+	private static JComponent kv(String k, String v, Color c, String tip)
+	{
+		JPanel row = new Row(new BorderLayout(6, 0));
+		JLabel key = label(k, small(), DIM);
+		key.setPreferredSize(new Dimension(Math.max(KEY_WIDTH, key.getPreferredSize().width), 16));
 		key.setVerticalAlignment(SwingConstants.TOP);
 		row.add(key, BorderLayout.WEST);
 		row.add(wrap(v, c), BorderLayout.CENTER);
+		return tip(row, tip);
+	}
+
+	/** A coloured dot and what it is about; the colour is the state, the tooltip the reason. */
+	private static JComponent dotRow(Color c, String text, String tip)
+	{
+		JPanel row = new Row(new BorderLayout(6, 0));
+		JLabel d = new JLabel(new Dot(c));
+		d.setVerticalAlignment(SwingConstants.TOP);
+		d.setBorder(BorderFactory.createEmptyBorder(3, 0, 1, 0));
+		row.add(d, BorderLayout.WEST);
+		row.add(wrap(text, Color.WHITE), BorderLayout.CENTER);
+		return tip(row, tip);
+	}
+
+	/** A name that wraps and a quiet word at the right end of its first line. A long word goes under the name instead of squeezing it. */
+	private static JPanel pair(String left, Color leftColor, String right, Color rightColor)
+	{
+		JComponent name = wrap(left, leftColor);
+		if (right == null || right.isEmpty())
+		{
+			JPanel row = new Row(new BorderLayout());
+			row.add(name, BorderLayout.CENTER);
+			return row;
+		}
+		JLabel word = label(right, small(), rightColor);
+		if (word.getPreferredSize().width > WRAP / 2)
+		{
+			JPanel row = column();
+			row.add(name);
+			row.add(word);
+			return row;
+		}
+		JPanel row = new Row(new BorderLayout(6, 0));
+		word.setVerticalAlignment(SwingConstants.TOP);
+		row.add(name, BorderLayout.CENTER);
+		row.add(word, BorderLayout.EAST);
 		return row;
 	}
 
-	/** A coloured dot, the text, and an optional status word on the right in the same colour. */
-	private static JComponent dotRow(Color c, String text, String status, boolean dimText)
+	private static JPanel words(List<JLabel> words)
 	{
-		JPanel row = new JPanel(new BorderLayout(6, 0));
-		row.setOpaque(false);
-		row.setAlignmentX(LEFT_ALIGNMENT);
-		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-		JLabel d = new JLabel(new Dot(c));
-		d.setVerticalAlignment(SwingConstants.TOP);
-		d.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-		row.add(d, BorderLayout.WEST);
-		row.add(wrap(text, dimText ? DIM : Color.WHITE), BorderLayout.CENTER);
-		if (status != null && !status.isEmpty())
+		return words(words, true);
+	}
+
+	/** Words on one quiet line, with commas between when asked, wrapping as one sentence would. Each keeps its own colour and tooltip. */
+	private static JPanel words(List<JLabel> words, boolean commas)
+	{
+		JPanel row = new Row(new Flow(4, 0));
+		for (int i = 0; i < words.size(); i++)
 		{
-			JLabel st = label(status, FontManager.getRunescapeSmallFont(), c);
-			st.setVerticalAlignment(SwingConstants.TOP);
-			row.add(st, BorderLayout.EAST);
+			JLabel w = words.get(i);
+			if (commas && i < words.size() - 1)
+			{
+				w.setText(w.getText() + ",");
+			}
+			row.add(w);
 		}
 		return row;
 	}
 
-	/** One way to travel: dot, name with the run length under it, status tag on the right. */
-	private static JComponent optionRow(Color c, String name, String hops, String status)
-	{
-		JPanel row = new JPanel(new BorderLayout(6, 0));
-		row.setOpaque(false);
-		row.setAlignmentX(LEFT_ALIGNMENT);
-		row.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-		row.setBorder(BorderFactory.createEmptyBorder(0, 0, 3, 0));
-		JLabel d = new JLabel(new Dot(c));
-		d.setVerticalAlignment(SwingConstants.TOP);
-		d.setBorder(BorderFactory.createEmptyBorder(4, 0, 0, 0));
-		row.add(d, BorderLayout.WEST);
-		JPanel mid = new JPanel();
-		mid.setLayout(new BoxLayout(mid, BoxLayout.Y_AXIS));
-		mid.setOpaque(false);
-		mid.add(wrap(name, c == DIM ? DIM : Color.WHITE));
-		mid.add(label(hops, FontManager.getRunescapeSmallFont(), DIM));
-		row.add(mid, BorderLayout.CENTER);
-		if (status != null && !status.isEmpty())
-		{
-			JPanel east = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-			east.setOpaque(false);
-			east.add(tag(status, c));
-			row.add(east, BorderLayout.EAST);
-		}
-		return row;
-	}
-
-	/** The one thing to do now: accent bar, small kicker, bold text. */
-	private static JPanel callout(String kicker, String text)
+	/** The one thing to do now: accent bar, bold text. */
+	private static JPanel callout(String text)
 	{
 		JPanel c = new JPanel();
 		c.setLayout(new BoxLayout(c, BoxLayout.Y_AXIS));
@@ -2004,12 +1938,28 @@ public class SlayerSuitePanel extends PluginPanel
 		c.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 3, 0, 0, ACCENT), BorderFactory.createEmptyBorder(5, 8, 6, 8)));
 		c.setAlignmentX(LEFT_ALIGNMENT);
 		c.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-		c.add(label(kicker.toUpperCase(), FontManager.getRunescapeSmallFont(), ACCENT));
-		c.add(wrap(text, Color.WHITE, FontManager.getRunescapeBoldFont()));
+		c.add(wrap(text, Color.WHITE, bold()));
 		return c;
 	}
 
-	/** A four pixel bar: how far the supplies reach against the kills left. */
+	/** A bar with its text on it. */
+	private static JProgressBar progress(int max, int value, String text, Color color)
+	{
+		JProgressBar bar = new JProgressBar(0, max);
+		bar.setValue(value);
+		bar.setStringPainted(true);
+		bar.setString(text);
+		bar.setFont(small());
+		bar.setForeground(color);
+		bar.setBackground(TRACK);
+		bar.setBorder(BorderFactory.createEmptyBorder());
+		bar.setPreferredSize(new Dimension(WRAP, 18));
+		bar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 18));
+		bar.setAlignmentX(LEFT_ALIGNMENT);
+		return bar;
+	}
+
+	/** A three pixel bar: how far the supplies reach against the kills left. */
 	private static JComponent miniBar(double ratio, Color c)
 	{
 		JProgressBar b = new JProgressBar(0, 1000);
@@ -2017,12 +1967,149 @@ public class SlayerSuitePanel extends PluginPanel
 		b.setStringPainted(false);
 		b.setBorderPainted(false);
 		b.setForeground(c);
-		b.setBackground(new Color(50, 50, 50));
+		b.setBackground(TRACK);
 		b.setBorder(BorderFactory.createEmptyBorder());
-		b.setPreferredSize(new Dimension(WRAP, 4));
-		b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 4));
+		b.setPreferredSize(new Dimension(WRAP, 3));
+		b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 3));
 		b.setAlignmentX(LEFT_ALIGNMENT);
 		return b;
+	}
+
+	/** The one boxed word left on the panel: the slaying badge. */
+	private static JLabel tag(String text, Color color)
+	{
+		JLabel l = label(text, small(), color);
+		l.setOpaque(true);
+		l.setBackground(TAG_BG);
+		l.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(color.darker()), BorderFactory.createEmptyBorder(0, 4, 0, 4)));
+		return l;
+	}
+
+	private static JButton button(String text, String tip)
+	{
+		JButton b = new JButton(text);
+		b.setFont(small());
+		b.setFocusPainted(false);
+		b.setMargin(new Insets(2, 8, 2, 8));
+		b.setBackground(TAG_BG);
+		b.setForeground(Color.WHITE);
+		b.setAlignmentX(LEFT_ALIGNMENT);
+		b.setToolTipText(PanelText.tooltip(tip));
+		return b;
+	}
+
+	private static Component gap(int h)
+	{
+		return Box.createRigidArea(new Dimension(0, h));
+	}
+
+	/** A filter word on a pill: dim when off, the accent and its outline when on. */
+	private static final class Chip extends JToggleButton
+	{
+		Chip(String text, boolean on)
+		{
+			super(text, on);
+			setFont(small());
+			setFocusPainted(false);
+			setContentAreaFilled(false);
+			setOpaque(false);
+			setRolloverEnabled(true);
+			setBorder(BorderFactory.createEmptyBorder(2, 7, 2, 7));
+			setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		}
+
+		@Override
+		public void updateUI()
+		{
+			// the theme paints a selected toggle in its own colours; the plain one leaves them to this class
+			setUI(new BasicToggleButtonUI());
+		}
+
+		@Override
+		public Color getForeground()
+		{
+			return isSelected() ? ACCENT : DIM;
+		}
+
+		@Override
+		protected void paintComponent(Graphics g)
+		{
+			Graphics2D g2 = (Graphics2D) g.create();
+			g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+			g2.setColor(getModel().isRollover() ? TAG_HOVER : TAG_BG);
+			g2.fillRoundRect(0, 0, getWidth(), getHeight(), 6, 6);
+			if (isSelected())
+			{
+				g2.setColor(ACCENT);
+				g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 6, 6);
+			}
+			g2.dispose();
+			super.paintComponent(g);
+		}
+	}
+
+	/** A switch for something the plugin does by itself: a small box, filled with the accent when on, and its name. */
+	private static final class Check extends JToggleButton
+	{
+		Check(String text, boolean on)
+		{
+			super(text, on);
+			setFont(small());
+			setFocusPainted(false);
+			setContentAreaFilled(false);
+			setOpaque(false);
+			setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 2));
+			setIconTextGap(4);
+			setIcon(new CheckBox(false));
+			setSelectedIcon(new CheckBox(true));
+			setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		}
+
+		@Override
+		public void updateUI()
+		{
+			setUI(new BasicToggleButtonUI());
+		}
+
+		@Override
+		public Color getForeground()
+		{
+			return isSelected() ? Color.WHITE : DIM;
+		}
+	}
+
+	/** The nine pixel box of a Check. */
+	private static final class CheckBox implements Icon
+	{
+		private final boolean on;
+
+		CheckBox(boolean on)
+		{
+			this.on = on;
+		}
+
+		@Override
+		public void paintIcon(Component c, Graphics g, int x, int y)
+		{
+			g.setColor(on ? ACCENT : DIM);
+			g.drawRect(x, y, 8, 8);
+			if (on)
+			{
+				g.fillRect(x + 2, y + 2, 5, 5);
+			}
+		}
+
+		@Override
+		public int getIconWidth()
+		{
+			return 9;
+		}
+
+		@Override
+		public int getIconHeight()
+		{
+			return 9;
+		}
 	}
 
 	/** An eight pixel filled circle. */
@@ -2058,165 +2145,282 @@ public class SlayerSuitePanel extends PluginPanel
 		}
 	}
 
-	private static JPanel card(JComponent child, boolean chosen)
+	// ---------------------------------------------------------------- layouts
+
+	/** The width a row inside a card has, before the first layout has told it. */
+	private static int widthOf(Container target)
 	{
-		JPanel p = new JPanel();
-		p.setBackground(chosen ? CARD_CHOSEN : CARD);
-		Border inner = BorderFactory.createEmptyBorder(7, 8, 7, 8);
-		Border outer = chosen ? BorderFactory.createMatteBorder(0, 3, 0, 0, ACCENT) : BorderFactory.createMatteBorder(0, 3, 0, 0, CARD);
-		p.setBorder(BorderFactory.createCompoundBorder(outer, inner));
-		p.setAlignmentX(LEFT_ALIGNMENT);
-		p.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-		if (child != null)
+		return target.getWidth() > 0 ? target.getWidth() : WRAP + 5;
+	}
+
+	/** Children left to right, on to a new line when one is full, each line centred on its tallest child. The height follows from the width. */
+	private static final class Flow implements LayoutManager
+	{
+		private final int hgap;
+		private final int vgap;
+
+		Flow(int hgap, int vgap)
 		{
-			p.setLayout(new BorderLayout());
-			p.add(child, BorderLayout.CENTER);
-		}
-		return p;
-	}
-
-	private static JLabel title(String text)
-	{
-		JLabel l = new JLabel(text.toUpperCase());
-		l.setFont(FontManager.getRunescapeSmallFont());
-		l.setForeground(ACCENT);
-		l.setBorder(BorderFactory.createEmptyBorder(2, 2, 4, 2));
-		l.setAlignmentX(LEFT_ALIGNMENT);
-		return l;
-	}
-
-	private static JLabel label(String text, Font font, Color color)
-	{
-		JLabel l = new JLabel(text);
-		l.setFont(font);
-		l.setForeground(color);
-		l.setAlignmentX(LEFT_ALIGNMENT);
-		return l;
-	}
-
-	private static JComponent wrap(String text, Color color)
-	{
-		return wrap(text, color, FontManager.getRunescapeSmallFont());
-	}
-
-	/** Text that wraps to whatever width the layout gives it; no measuring, so it can never clip. */
-	private static JComponent wrap(String text, Color color, Font font)
-	{
-		javax.swing.JTextArea a = new javax.swing.JTextArea(text == null ? "" : text);
-		a.setLineWrap(true);
-		a.setWrapStyleWord(true);
-		a.setEditable(false);
-		a.setFocusable(false);
-		a.setOpaque(false);
-		a.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
-		a.setFont(font);
-		a.setForeground(color);
-		a.setAlignmentX(LEFT_ALIGNMENT);
-		a.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-		return a;
-	}
-
-	private static JPanel tagRow()
-	{
-		JPanel p = new JPanel(new WrapLayout(FlowLayout.LEFT, 3, 2));
-		p.setOpaque(false);
-		p.setAlignmentX(LEFT_ALIGNMENT);
-		return p;
-	}
-
-	/** FlowLayout that reports a preferred height for its wrapped rows, so BoxLayout gives it room. */
-	private static class WrapLayout extends FlowLayout
-	{
-		WrapLayout(int align, int hgap, int vgap)
-		{
-			super(align, hgap, vgap);
+			this.hgap = hgap;
+			this.vgap = vgap;
 		}
 
 		@Override
-		public Dimension preferredLayoutSize(java.awt.Container target)
+		public void addLayoutComponent(String name, Component comp)
 		{
-			int width = target.getWidth() > 0 ? target.getWidth() : WRAP + 20;
-			int x = getHgap();
-			int y = getVgap();
-			int rowH = 0;
+		}
+
+		@Override
+		public void removeLayoutComponent(Component comp)
+		{
+		}
+
+		@Override
+		public Dimension preferredLayoutSize(Container target)
+		{
+			return arrange(target, false);
+		}
+
+		@Override
+		public Dimension minimumLayoutSize(Container target)
+		{
+			return arrange(target, false);
+		}
+
+		@Override
+		public void layoutContainer(Container target)
+		{
+			arrange(target, true);
+		}
+
+		private Dimension arrange(Container target, boolean place)
+		{
+			Insets in = target.getInsets();
+			int width = widthOf(target) - in.left - in.right;
+			List<Component> line = new ArrayList<>();
+			int x = 0;
+			int y = in.top;
+			int widest = 0;
 			for (Component c : target.getComponents())
 			{
 				if (!c.isVisible())
 				{
 					continue;
 				}
-				Dimension d = c.getPreferredSize();
-				if (x + d.width > width && x > getHgap())
+				int w = c.getPreferredSize().width;
+				if (!line.isEmpty() && x + w > width)
 				{
-					x = getHgap();
-					y += rowH + getVgap();
-					rowH = 0;
+					y += finish(line, in.left, y, width, place) + vgap;
+					x = 0;
 				}
-				x += d.width + getHgap();
-				rowH = Math.max(rowH, d.height);
+				line.add(c);
+				x += w + hgap;
+				widest = Math.max(widest, x - hgap);
 			}
-			return new Dimension(width, y + rowH + getVgap());
+			y += finish(line, in.left, y, width, place);
+			return new Dimension(in.left + Math.min(widest, width) + in.right, y + in.bottom);
+		}
+
+		/** Places one line and empties it; its height comes back. */
+		private int finish(List<Component> line, int left, int y, int width, boolean place)
+		{
+			int height = 0;
+			for (Component c : line)
+			{
+				height = Math.max(height, c.getPreferredSize().height);
+			}
+			if (place)
+			{
+				int x = left;
+				for (Component c : line)
+				{
+					Dimension d = c.getPreferredSize();
+					c.setBounds(x, y + (height - d.height) / 2, Math.min(d.width, width), d.height);
+					x += d.width + hgap;
+				}
+			}
+			line.clear();
+			return height;
+		}
+	}
+
+	/** One child at the left end of a line and one at the right. When the line is too short for both, the second goes below the first. */
+	private static final class Ends implements LayoutManager
+	{
+		private final int gap;
+
+		Ends(int gap)
+		{
+			this.gap = gap;
 		}
 
 		@Override
-		public Dimension minimumLayoutSize(java.awt.Container target)
+		public void addLayoutComponent(String name, Component comp)
+		{
+		}
+
+		@Override
+		public void removeLayoutComponent(Component comp)
+		{
+		}
+
+		@Override
+		public Dimension preferredLayoutSize(Container target)
+		{
+			Insets in = target.getInsets();
+			Dimension a = target.getComponentCount() > 0 ? target.getComponent(0).getPreferredSize() : new Dimension();
+			Dimension b = target.getComponentCount() > 1 ? target.getComponent(1).getPreferredSize() : new Dimension();
+			boolean stacked = b.width > 0 && a.width + gap + b.width > widthOf(target) - in.left - in.right;
+			return new Dimension(in.left + in.right + (stacked ? Math.max(a.width, b.width) : a.width + gap + b.width),
+				in.top + in.bottom + (stacked ? a.height + 2 + b.height : Math.max(a.height, b.height)));
+		}
+
+		@Override
+		public Dimension minimumLayoutSize(Container target)
 		{
 			return preferredLayoutSize(target);
 		}
-	}
 
-	private static JLabel tag(String text, Color color)
-	{
-		JLabel l = new JLabel(text);
-		l.setFont(FontManager.getRunescapeSmallFont());
-		l.setForeground(color);
-		l.setOpaque(true);
-		l.setBackground(TAG_BG);
-		l.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(color.darker()), BorderFactory.createEmptyBorder(0, 4, 0, 4)));
-		l.setHorizontalAlignment(SwingConstants.CENTER);
-		return l;
-	}
-
-	private static JButton button(String text)
-	{
-		JButton b = new JButton(text);
-		b.setFont(FontManager.getRunescapeSmallFont());
-		b.setFocusPainted(false);
-		b.setMargin(new Insets(2, 8, 2, 8));
-		b.setBackground(TAG_BG);
-		b.setForeground(Color.WHITE);
-		return b;
-	}
-
-	private static Component gap(int h)
-	{
-		return Box.createRigidArea(new Dimension(0, h));
-	}
-
-	private static String escape(String s)
-	{
-		return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-	}
-
-	private static String cap(String s)
-	{
-		return s == null || s.isEmpty() ? "" : Character.toUpperCase(s.charAt(0)) + s.substring(1);
-	}
-
-	private static String compassWord(String c)
-	{
-		switch (c == null ? "" : c)
+		@Override
+		public void layoutContainer(Container target)
 		{
-			case "N": return "north";
-			case "NE": return "north-east";
-			case "E": return "east";
-			case "SE": return "south-east";
-			case "S": return "south";
-			case "SW": return "south-west";
-			case "W": return "west";
-			case "NW": return "north-west";
-			default: return "";
+			if (target.getComponentCount() == 0)
+			{
+				return;
+			}
+			Insets in = target.getInsets();
+			int width = target.getWidth() - in.left - in.right;
+			Component first = target.getComponent(0);
+			Dimension a = first.getPreferredSize();
+			if (target.getComponentCount() == 1)
+			{
+				first.setBounds(in.left, in.top, Math.min(a.width, width), a.height);
+				return;
+			}
+			Component second = target.getComponent(1);
+			Dimension b = second.getPreferredSize();
+			if (a.width + gap + b.width > width)
+			{
+				first.setBounds(in.left, in.top, Math.min(a.width, width), a.height);
+				second.setBounds(in.left, in.top + a.height + 2, Math.min(b.width, width), b.height);
+				return;
+			}
+			int height = Math.max(a.height, b.height);
+			first.setBounds(in.left, in.top + (height - a.height) / 2, a.width, a.height);
+			second.setBounds(in.left + width - b.width, in.top + (height - b.height) / 2, b.width, b.height);
 		}
 	}
 
+	/** Tiles in one row, all the same width unless a tile's text needs more; that one takes it from the rest, so a long number is never cut. */
+	private static final class TileLayout implements LayoutManager
+	{
+		private final int gap;
+
+		TileLayout(int gap)
+		{
+			this.gap = gap;
+		}
+
+		@Override
+		public void addLayoutComponent(String name, Component comp)
+		{
+		}
+
+		@Override
+		public void removeLayoutComponent(Component comp)
+		{
+		}
+
+		@Override
+		public Dimension preferredLayoutSize(Container target)
+		{
+			Insets in = target.getInsets();
+			int n = target.getComponentCount();
+			int width = 0;
+			int height = 0;
+			for (Component c : target.getComponents())
+			{
+				Dimension d = c.getPreferredSize();
+				width += d.width;
+				height = Math.max(height, d.height);
+			}
+			return new Dimension(in.left + in.right + width + gap * Math.max(0, n - 1), in.top + in.bottom + height);
+		}
+
+		@Override
+		public Dimension minimumLayoutSize(Container target)
+		{
+			return preferredLayoutSize(target);
+		}
+
+		@Override
+		public void layoutContainer(Container target)
+		{
+			int n = target.getComponentCount();
+			if (n == 0)
+			{
+				return;
+			}
+			Insets in = target.getInsets();
+			int height = target.getHeight() - in.top - in.bottom;
+			int[] widths = share(target, target.getWidth() - in.left - in.right - gap * (n - 1));
+			int x = in.left;
+			for (int i = 0; i < n; i++)
+			{
+				target.getComponent(i).setBounds(x, in.top, widths[i], height);
+				x += widths[i] + gap;
+			}
+		}
+
+		/** Equal shares of the room; a tile that needs more than its share gets what it needs and the others share what is left. */
+		private static int[] share(Container target, int room)
+		{
+			int n = target.getComponentCount();
+			int[] widths = new int[n];
+			boolean[] wide = new boolean[n];
+			int left = room;
+			int even = n;
+			boolean moved = true;
+			while (moved && even > 0)
+			{
+				moved = false;
+				for (int i = 0; i < n; i++)
+				{
+					int need = target.getComponent(i).getPreferredSize().width;
+					if (!wide[i] && need > left / even)
+					{
+						wide[i] = true;
+						widths[i] = need;
+						left -= need;
+						even--;
+						moved = true;
+						break;
+					}
+				}
+			}
+			if (left < 0)
+			{
+				// no room for every tile's text: equal shares, as a plain grid would give
+				for (int i = 0; i < n; i++)
+				{
+					widths[i] = room / n;
+				}
+				return widths;
+			}
+			if (even == 0)
+			{
+				widths[n - 1] += left;
+				return widths;
+			}
+			int spare = left % even;
+			for (int i = 0; i < n; i++)
+			{
+				if (!wide[i])
+				{
+					widths[i] = left / even + (spare-- > 0 ? 1 : 0);
+				}
+			}
+			return widths;
+		}
+	}
 }
