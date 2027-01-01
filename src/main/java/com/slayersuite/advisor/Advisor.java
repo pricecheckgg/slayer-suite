@@ -89,6 +89,11 @@ public class Advisor
 	private volatile boolean rerank;
 	/** True while the pin is the plugin's own choice, so a better answer from the router may move it. */
 	private boolean autoPinned;
+	/**
+	 * True while the pin is the one last set through setDestination. The side panel's Go sets it that way and leaves
+	 * it so; the plugin's own pins say so with autoPinned right after, and a pin your feet took is not set that way.
+	 */
+	private boolean pinSetByCall;
 	/** Whether you own a cannon, looked up once a tick and when a route is set: the floor overlay asks every frame. */
 	private boolean cannonOwned;
 	/** The cannon tile of the spot it was last worked out for; a spot's spawns do not move. */
@@ -451,7 +456,7 @@ public class Advisor
 	/**
 	 * Another spot of the task you have come to (its door, or the ground above it) while the pinned
 	 * one is far away: you chose to go there, so the pin follows. Null when the pin should stay.
-	 * Client thread.
+	 * Not asked for a spot you picked with Go, see {@link #followsYou}. Client thread.
 	 */
 	private LocationRecord spotAtHand(LocationRecord pinned)
 	{
@@ -490,6 +495,27 @@ public class Advisor
 		return best;
 	}
 
+	/**
+	 * Whether the pin may move to another spot of the task you have come to. A spot you picked with Go stays where
+	 * you put it, and so does the loop guide's bank or master; nothing moves once you are there.
+	 */
+	static boolean followsYou(boolean pickedByHand, boolean arrived, boolean loopOwned)
+	{
+		return !pickedByHand && !arrived && !loopOwned;
+	}
+
+	/** Whether a pin is one you picked yourself in the side panel: set by a call, and neither the plugin's choice nor the loop guide's. */
+	static boolean pickedByHand(boolean setByCall, boolean autoPinned, boolean loopOwned)
+	{
+		return setByCall && !autoPinned && !loopOwned;
+	}
+
+	private boolean pickedByHand()
+	{
+		LocationRecord pinned = destination;
+		return pinned != null && pickedByHand(pinSetByCall, autoPinned, loop.owns(pinned));
+	}
+
 	/** True while the loop guide is routing you between tasks. */
 	public boolean loopActive()
 	{
@@ -505,6 +531,7 @@ public class Advisor
 	public void setDestination(LocationRecord loc)
 	{
 		autoPinned = false;
+		pinSetByCall = true;
 		destination = loc;
 		arrived = loc != null && nearSpawn(loc);
 		updatePin();
@@ -515,6 +542,7 @@ public class Advisor
 	public void clearDestination()
 	{
 		destination = null;
+		pinSetByCall = false;
 		arrived = false;
 		updatePin();
 		updateRoute();
@@ -1387,12 +1415,13 @@ public class Advisor
 			destination = here;
 			arrived = true;
 			autoPinned = false;
+			pinSetByCall = false;
 			updatePin();
 			updateRoute();
 			notifyListener();
 		}
 		LocationRecord pinned = destination;
-		if (pinned != null && !arrived && !loop.owns(pinned))
+		if (pinned != null && followsYou(pickedByHand(), arrived, loop.owns(pinned)))
 		{
 			LocationRecord atHand = spotAtHand(pinned);
 			if (atHand != null)
@@ -1401,6 +1430,7 @@ public class Advisor
 				destination = atHand;
 				arrived = nearSpawn(atHand);
 				autoPinned = false;
+				pinSetByCall = false;
 				updatePin();
 				updateRoute();
 				notifyListener();
