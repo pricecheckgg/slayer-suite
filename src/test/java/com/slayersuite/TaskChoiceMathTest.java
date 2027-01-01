@@ -180,7 +180,56 @@ public class TaskChoiceMathTest
 	{
 		assertEquals("25 min", TaskChoiceMath.minutes(25 / 60.0));
 		assertEquals("1h 5m", TaskChoiceMath.minutes(65 / 60.0));
-		assertEquals("45s", TaskChoiceMath.time(45 / 3600.0));
 		assertEquals("2h 0m", TaskChoiceMath.time(2));
+		assertEquals("1h 15m", TaskChoiceMath.time(1.25));
+		assertEquals("--", TaskChoiceMath.time(-1));
+	}
+
+	@Test
+	public void timesRoundToTheNearestMinute()
+	{
+		// 27.5 kills at 836 an hour is 1 minute 58 seconds, and 215 at 406 is 31 minutes 46 seconds: both used to lose their seconds
+		assertEquals("2m", TaskChoiceMath.time(27.5 / 836));
+		assertEquals("32m", TaskChoiceMath.time(215 / 406.0));
+		assertEquals("1m", TaskChoiceMath.time(80 / 3600.0));
+		assertEquals("2m", TaskChoiceMath.time(100 / 3600.0));
+		assertEquals("1m", TaskChoiceMath.time(45 / 3600.0));
+		// the last minute of an hour rounds into the next one
+		assertEquals("59m", TaskChoiceMath.time(59.4 / 60));
+		assertEquals("1h 0m", TaskChoiceMath.time(59.6 / 60));
+		assertEquals("1h 1m", TaskChoiceMath.time(60.6 / 60));
+		// never "0m"
+		assertEquals("under 1m", TaskChoiceMath.time(20 / 3600.0));
+		assertEquals("under 1m", TaskChoiceMath.time(0));
+		// a bonus too small to make a minute says so as well
+		Take quick = TaskChoiceMath.take(option("Crawling Hands", 35, 50, TaskModifier.Kind.QUANTITY, 3), new Rates(true, 836, 17, 90, 3), 5, true, true, false);
+		assertEquals(Arrays.asList("+3 kills: under 1 min more"), TaskChoiceMath.bonusLines(quick));
+	}
+
+	/** Seen on Mortimer's screen: dust devils 120 to 180 with +65 at 406 an hour and 79k xp an hour, 1 task done. */
+	private static Take dustDevils()
+	{
+		return TaskChoiceMath.take(option("Dust Devils", 120, 180, TaskModifier.Kind.QUANTITY, 65), new Rates(true, 406, 79_000 / 406.0, 1_100_000 / 406.0, 1), 65, true, true, false);
+	}
+
+	/** Beside them: crawling hands 35 to 50 with -15 at 836 an hour and 14k xp an hour, 3 tasks done. */
+	private static Take crawlingHands()
+	{
+		return TaskChoiceMath.take(option("Crawling Hands", 35, 50, TaskModifier.Kind.QUANTITY, -15), new Rates(true, 836, 14_000 / 836.0, 78_000 / 836.0, 3), 5, true, true, false);
+	}
+
+	@Test
+	public void theNumbersOfTheScreenAsSeen()
+	{
+		Take dust = dustDevils();
+		Take hands = crawlingHands();
+		assertEquals(215, dust.getKills(), 1e-9);
+		assertEquals("32m", TaskChoiceMath.time(dust.getHours()));
+		assertEquals(Arrays.asList("+65 kills: about 10 min more"), TaskChoiceMath.bonusLines(dust));
+		// the middle of 35 to 50 is 42.5, so the card's 28 kills are 27.5
+		assertEquals(27.5, hands.getKills(), 1e-9);
+		assertEquals(28, Math.round(hands.getKills()));
+		assertEquals("2m", TaskChoiceMath.time(hands.getHours()));
+		assertEquals(Arrays.asList("-15 kills: about 1 min less"), TaskChoiceMath.bonusLines(hands));
 	}
 }

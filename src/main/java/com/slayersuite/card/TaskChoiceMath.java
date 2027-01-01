@@ -2,7 +2,6 @@ package com.slayersuite.card;
 
 import com.slayersuite.history.SuperiorMath;
 import com.slayersuite.task.TaskModifier;
-import com.slayersuite.task.TaskTracker;
 import com.slayersuite.trip.TripMath;
 import java.util.ArrayList;
 import java.util.List;
@@ -137,17 +136,31 @@ public final class TaskChoiceMath
 		}
 	}
 
-	/** "1h 15m" from hours; "--" when unknown. */
+	/** "32m", "1h 15m": hours to the nearest minute. "under 1m" below half a minute; "--" when unknown. */
 	public static String time(double hours)
 	{
-		return hours < 0 ? "--" : TaskTracker.formatDuration(Math.round(hours * 3_600_000));
+		if (hours < 0)
+		{
+			return "--";
+		}
+		long min = Math.round(hours * 60);
+		if (min < 1)
+		{
+			return "under 1m";
+		}
+		return min < 60 ? min + "m" : hoursAndMinutes(min);
 	}
 
-	/** "25 min", "1h 5m". */
+	/** "25 min", "1h 5m": hours to the nearest minute, for a stretch of time inside a sentence. */
 	public static String minutes(double hours)
 	{
 		long min = Math.round(Math.abs(hours) * 60);
-		return min < 60 ? min + " min" : TaskTracker.formatDuration(min * 60_000);
+		return min < 60 ? min + " min" : hoursAndMinutes(min);
+	}
+
+	private static String hoursAndMinutes(long min)
+	{
+		return (min / 60) + "h " + (min % 60) + "m";
 	}
 
 	/** "52k xp/h" style rate of the take at its hours; "--" without them. */
@@ -175,7 +188,8 @@ public final class TaskChoiceMath
 				if (t.getHours() > 0 && !t.isEstimated() && t.getKills() > 0)
 				{
 					double perKill = t.getHours() / t.getKills();
-					out.add(what + ": about " + minutes(Math.abs(mod.getValue()) * perKill) + (mod.getValue() < 0 ? " less" : " more"));
+					double extra = Math.abs(mod.getValue()) * perKill;
+					out.add(what + ": " + (Math.round(extra * 60) < 1 ? "under 1 min" : "about " + minutes(extra)) + (mod.getValue() < 0 ? " less" : " more"));
 				}
 				else
 				{
