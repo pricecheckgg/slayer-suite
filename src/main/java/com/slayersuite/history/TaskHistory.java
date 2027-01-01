@@ -402,7 +402,7 @@ public class TaskHistory
 	private long lastKillAt;
 	private int lastSlayerXp = -1;
 	private final LoginWatch login = new LoginWatch();
-	private long lastSaveAt;
+	private final SaveClock saveClock = new SaveClock(SAVE_EVERY_MS);
 	private boolean dirty;
 
 	@Inject
@@ -482,7 +482,7 @@ public class TaskHistory
 		try
 		{
 			configManager.setRSProfileConfiguration(SlayerSuiteConfig.GROUP, PREFIX + stats.getKey(), gson.toJson(stats));
-			lastSaveAt = System.currentTimeMillis();
+			saveClock.saved(System.currentTimeMillis());
 			dirty = false;
 		}
 		catch (RuntimeException e)
@@ -2099,7 +2099,8 @@ public class TaskHistory
 		{
 			computePointsSummary();
 		}
-		if (current != null && dirty && System.currentTimeMillis() - lastSaveAt > SAVE_EVERY_MS)
+		// asking starts the wait again: stats that cannot be saved are tried once an interval, not on every tick
+		if (current != null && dirty && saveClock.due(System.currentTimeMillis()))
 		{
 			save(snapshot());
 			saveAssignment();
