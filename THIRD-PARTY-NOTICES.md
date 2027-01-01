@@ -48,3 +48,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 The map and the transport tables describe Old School RuneScape, which is the property of Jagex Ltd.
+
+## Plugin icon
+
+`icon.png` and `src/main/resources/com/slayersuite/icon.png` show the inventory sprite of the TzKal slayer
+helmet from Old School RuneScape, taken from the Old School RuneScape Wiki
+(https://oldschool.runescape.wiki/w/File:Tzkal_slayer_helmet.png). The sprite is Jagex Ltd.'s artwork; the
+soft edge behind it was added here. It is the only piece of the game's artwork in the repository.
