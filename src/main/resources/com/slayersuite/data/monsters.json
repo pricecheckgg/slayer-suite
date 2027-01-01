@@ -1766,7 +1766,15 @@
      ]
     }
    ],
-   "requiredItems": [],
+   "requiredItems": [
+    {
+     "anyOf": [
+      "goading_potion"
+     ],
+     "why": "they are not aggressive: it brings them to you, six minutes a dose",
+     "level": "recommended"
+    }
+   ],
    "finishingItem": null,
    "protection": [],
    "style": "Melee",
@@ -37300,6 +37308,13 @@
      ],
      "why": "stops the stat drain",
      "level": "required"
+    },
+    {
+     "anyOf": [
+      "goading_potion"
+     ],
+     "why": "they are not aggressive: it brings them to you, six minutes a dose",
+     "level": "recommended"
     }
    ],
    "finishingItem": null,
@@ -75642,7 +75657,15 @@
      ]
     }
    ],
-   "requiredItems": [],
+   "requiredItems": [
+    {
+     "anyOf": [
+      "goading_potion"
+     ],
+     "why": "they are not aggressive: it brings them to you, six minutes a dose",
+     "level": "recommended"
+    }
+   ],
    "finishingItem": null,
    "protection": [],
    "style": "Melee",

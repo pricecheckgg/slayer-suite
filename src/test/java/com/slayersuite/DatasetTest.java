@@ -402,6 +402,50 @@ public class DatasetTest
 	}
 
 	@Test
+	public void everyItemRuleNamesAGroupThatExists()
+	{
+		SlayerDataset d = load();
+		Set<String> known = d.getItems().keys();
+		for (TaskRecord t : d.getTasks())
+		{
+			for (ItemRule r : t.allRules())
+			{
+				assertFalse(t.getKey() + " has a rule without a group", r.getAnyOf().isEmpty());
+				for (String group : r.getAnyOf())
+				{
+					assertTrue(t.getKey() + " names the group " + group + ", which items.json does not have", known.contains(group));
+				}
+			}
+		}
+	}
+
+	@Test
+	public void aGoadingPotionIsRecommendedAndNeverRequired()
+	{
+		SlayerDataset d = load();
+		Set<String> held = new HashSet<>(Arrays.asList(ItemNames.normalize("Goading potion(3)")));
+		assertTrue("a potion with doses left is the potion", d.getItems().satisfied("goading_potion", held));
+		assertEquals("Goading potion", d.getItems().label("goading_potion"));
+		// the three are not aggressive, and the wiki's task pages name the potion for them
+		for (String key : new String[]{"dust-devils", "nechryael", "abyssal-demons"})
+		{
+			boolean recommended = false;
+			for (ItemRule r : d.byKey(key).allRules())
+			{
+				recommended |= r.getAnyOf().contains("goading_potion") && !r.isRequired();
+			}
+			assertTrue(key + " does not recommend a goading potion", recommended);
+		}
+		for (TaskRecord t : d.getTasks())
+		{
+			for (ItemRule r : t.allRules())
+			{
+				assertFalse(t.getKey() + " requires a goading potion", r.isRequired() && r.getAnyOf().contains("goading_potion"));
+			}
+		}
+	}
+
+	@Test
 	public void itemNameNormalisation()
 	{
 		assertEquals("black mask", ItemNames.normalize("Black mask (10) (i)"));

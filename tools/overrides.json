@@ -33,6 +33,15 @@
     "reviewed": "2026-10-25"
   },
   "abyssal-demons": {
+    "requiredItems": [
+      {
+        "anyOf": [
+          "goading_potion"
+        ],
+        "why": "they are not aggressive: it brings them to you, six minutes a dose",
+        "level": "recommended"
+      }
+    ],
     "style": "Melee",
     "notes": [
       "They teleport you next to them.",
@@ -358,6 +367,13 @@
         ],
         "why": "stops the stat drain",
         "level": "required"
+      },
+      {
+        "anyOf": [
+          "goading_potion"
+        ],
+        "why": "they are not aggressive: it brings them to you, six minutes a dose",
+        "level": "recommended"
       }
     ],
     "style": "Melee",
@@ -581,6 +597,15 @@
     "style": "Melee"
   },
   "nechryael": {
+    "requiredItems": [
+      {
+        "anyOf": [
+          "goading_potion"
+        ],
+        "why": "they are not aggressive: it brings them to you, six minutes a dose",
+        "level": "recommended"
+      }
+    ],
     "style": "Melee",
     "notes": [
       "Greater nechryael in the Catacombs of Kourend count.",
