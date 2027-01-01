@@ -35947,6 +35947,7 @@
    "style": null,
    "notes": [],
    "coreTargetNames": [],
+   "iconItemId": 12518,
    "reviewed": false
   },
   {
@@ -47112,6 +47113,7 @@
    "style": null,
    "notes": [],
    "coreTargetNames": [],
+   "iconItemId": 13474,
    "reviewed": false
   },
   {
@@ -52593,7 +52595,7 @@
    "coreTargetNames": [
     "Gryphons"
    ],
-   "iconItemId": null,
+   "iconItemId": 32884,
    "reviewed": false
   },
   {
@@ -109004,7 +109006,7 @@
    ],
    "reviewed": false,
    "fallback": true,
-   "iconItemId": null
+   "iconItemId": 33642
   },
   {
    "key": "the-phantom-muspah",
@@ -117974,7 +117976,7 @@
    "coreTargetNames": [
     "Venators"
    ],
-   "iconItemId": null,
+   "iconItemId": 33826,
    "reviewed": false
   },
   {

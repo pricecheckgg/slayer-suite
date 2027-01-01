@@ -510,4 +510,14 @@ public class DatasetTest
 		assertFalse(d.countsFor("", d.find("Abyssal demons")));
 		assertFalse(d.countsFor("Abyssal demon", null));
 	}
+
+	@Test
+	public void everyTaskHasAnIcon()
+	{
+		// the panel's lists and the card draw it; a task without one leaves a hole in the list
+		for (TaskRecord t : load().getTasks())
+		{
+			assertTrue(t.getName() + " has no icon", t.getIconItemId() != null && t.getIconItemId() > 0);
+		}
+	}
 }

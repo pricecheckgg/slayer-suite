@@ -1423,6 +1423,9 @@ def main():
                 c["matched"] = True
                 rec["iconItemId"] = icons.get(norm(c["name"]))
                 break
+        if rec.get("iconItemId") is None and icons.get(norm(rec["name"])) is not None:
+            # no task of the core plugin, or one it has no icon for: the icons file may still name one
+            rec["iconItemId"] = icons[norm(rec["name"])]
 
         # overrides
         ov = overrides.get(key)

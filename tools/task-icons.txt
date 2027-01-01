@@ -15,6 +15,8 @@ Basilisks|4139
 Bats|20875
 Bears|13462
 Birds|314
+Gryphons|32884
+The Maggot King|33642
 Rooster|6
 Black demons|20026
 Black dragons|12524
@@ -130,6 +132,7 @@ Spiritual creatures|11840
 Suqahs|9079
 Terror dogs|10591
 The Leviathan|28252
+Venators|33826
 The Whisperer|28246
 The Thermonuclear Smoke Devil|12648
 Trolls|8136
@@ -151,3 +154,6 @@ Commander Zilyana|12651
 Zombies|6722
 TzKal-Zuk|22319
 Zulrah|12921
+# Not tasks of the core plugin, which has no icon for them: the head of the commonest kind.
+Dragons|12518
+Giants|13474
