@@ -44,6 +44,15 @@ public class GpsOverlay extends Overlay
 		setPriority(PRIORITY_LOW);
 	}
 
+	/**
+	 * Tiles north from one tile to another, with dungeons folded onto the ground above them, the way the advisor
+	 * measures every distance and heading. Without the fold a cave under your feet reads as 6,400 tiles north.
+	 */
+	static int north(int fromY, int toY)
+	{
+		return Advisor.surfaceY(toY) - Advisor.surfaceY(fromY);
+	}
+
 	@Override
 	public Dimension render(Graphics2D g)
 	{
@@ -59,7 +68,7 @@ public class GpsOverlay extends Overlay
 		}
 		WorldPoint wp = me.getWorldLocation();
 		int dx = dest.getX() - wp.getX();
-		int dy = dest.getY() - wp.getY();
+		int dy = north(wp.getY(), dest.getY());
 		double len = Math.hypot(dx, dy);
 		if (len < 6)
 		{
