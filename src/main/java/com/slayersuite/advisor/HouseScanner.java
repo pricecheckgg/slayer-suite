@@ -35,6 +35,7 @@ import net.runelite.client.events.RuneScapeProfileChanged;
 public class HouseScanner
 {
 	static final String KEY = "house";
+	private static final String NOT_SCANNED = "Not scanned yet: stand in your house once and I will remember its teleports.";
 
 	/** Object names (lower case) that only exist inside a player-owned house. */
 	private static final Set<String> FACILITIES = new HashSet<>(Arrays.asList(
@@ -59,6 +60,8 @@ public class HouseScanner
 
 	@Getter
 	private House house = new House();
+	/** The house in words, worked out on the client thread whenever the list changes: the side panel reads it from its own thread. */
+	private volatile String summary = NOT_SCANNED;
 	private boolean loaded;
 	private boolean dirty;
 	private int tick;
@@ -102,6 +105,7 @@ public class HouseScanner
 		{
 			log.debug("house load failed", e);
 		}
+		summary = describe(house);
 		loaded = true;
 	}
 
@@ -114,6 +118,8 @@ public class HouseScanner
 		try
 		{
 			house.updated = System.currentTimeMillis();
+			// the first save is what makes the house count as scanned
+			summary = describe(house);
 			configManager.setRSProfileConfiguration(SlayerSuiteConfig.GROUP, KEY, gson.toJson(house));
 			dirty = false;
 		}
@@ -197,16 +203,22 @@ public class HouseScanner
 		return Collections.unmodifiableSet(house.facilities);
 	}
 
+	/** The house in words. Safe from any thread: the words are put together on the client thread when the house changes. */
 	public String summary()
 	{
-		if (!scanned())
+		return summary;
+	}
+
+	static String describe(House h)
+	{
+		if (h.updated <= 0)
 		{
-			return "Not scanned yet: stand in your house once and I will remember its teleports.";
+			return NOT_SCANNED;
 		}
-		Set<String> all = new TreeSet<>(house.facilities);
-		if (house.nexus)
+		Set<String> all = new TreeSet<>(h.facilities);
+		if (h.nexus)
 		{
-			all.add("portal nexus" + (house.nexusXeric ? " (xeric)" : "") + (house.nexusDigsite ? " (digsite)" : ""));
+			all.add("portal nexus" + (h.nexusXeric ? " (xeric)" : "") + (h.nexusDigsite ? " (digsite)" : ""));
 		}
 		return all.isEmpty() ? "House scanned: no teleport furniture seen." : String.join(", ", all);
 	}
@@ -267,11 +279,13 @@ public class HouseScanner
 				{
 					house.nexus = true;
 					dirty = true;
+					summary = describe(house);
 				}
 			}
 			else if (house.facilities.add(name))
 			{
 				dirty = true;
+				summary = describe(house);
 				log.debug("house: found {}", name);
 			}
 		}
@@ -296,6 +310,7 @@ public class HouseScanner
 					house.nexusXeric = xeric;
 					house.nexusDigsite = digsite;
 					dirty = true;
+					summary = describe(house);
 				}
 			}
 		}
