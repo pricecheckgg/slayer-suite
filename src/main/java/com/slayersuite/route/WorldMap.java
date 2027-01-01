@@ -17,6 +17,8 @@ import net.runelite.api.Constants;
  * (BSD 2-Clause, see THIRD-PARTY-NOTICES.md; the decoding follows its SplitFlagMap and
  * CollisionMap). Each tile carries four bits per plane: whether its north and east edges can be
  * crossed, and whether a wall or door sits on those edges. A tile with no open edge is solid.
+ * The zip holds one entry per region, named by its region coordinates, such as 50_50. Upstream's
+ * own zip also holds sea and sailing layers in folders; those entries are passed over.
  */
 public final class WorldMap
 {
@@ -95,13 +97,13 @@ public final class WorldMap
 			byte[] buf = new byte[8192];
 			while ((entry = in.getNextEntry()) != null)
 			{
-				String[] n = entry.getName().split("_");
-				if (n.length != 2)
+				int[] region = region(entry.getName());
+				if (region == null)
 				{
 					continue;
 				}
-				int x = Integer.parseInt(n[0]);
-				int y = Integer.parseInt(n[1]);
+				int x = region[0];
+				int y = region[1];
 				minX = Math.min(minX, x);
 				minY = Math.min(minY, y);
 				maxX = Math.max(maxX, x);
@@ -124,6 +126,25 @@ public final class WorldMap
 			throw new IllegalStateException("empty collision map");
 		}
 		return new WorldMap(regions, minX, minY, maxX, maxY);
+	}
+
+	/** "50_50" to its two region coordinates; null for any other entry: a folder, or a layer kept in one. */
+	private static int[] region(String name)
+	{
+		int cut = name.indexOf('_');
+		int after = name.length() - cut - 1;
+		if (cut < 1 || cut > 3 || after < 1 || after > 3)
+		{
+			return null;
+		}
+		for (int i = 0; i < name.length(); i++)
+		{
+			if (i != cut && (name.charAt(i) < '0' || name.charAt(i) > '9'))
+			{
+				return null;
+			}
+		}
+		return new int[]{Integer.parseInt(name.substring(0, cut)), Integer.parseInt(name.substring(cut + 1))};
 	}
 
 	public int regionCount()
