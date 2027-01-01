@@ -381,6 +381,46 @@ public class TransportTableTest
 	}
 
 	@Test
+	public void treesAndRingsAPlayerMayNotHaveAreLeftOut()
+	{
+		List<Transport> trees = table.stops(Transport.Kind.SPIRIT_TREE);
+		// grown in a farming patch: Port Sarim, Etceteria, Brimhaven, Hosidius, the Farming Guild
+		for (int[] tile : new int[][]{{3058, 3257}, {2613, 3856}, {2800, 3203}, {1693, 3540}, {1251, 3750}})
+		{
+			assertTrue(at(trees, tile[0], tile[1], 0).needsItems);
+		}
+		// built in a house
+		assertTrue(at(trees, 1858, 7051, 0).needsItems);
+		assertTrue(at(table.stops(Transport.Kind.FAIRY_RING), 1858, 7051, 0).needsItems);
+		// the trees that stand for everyone: the Grand Exchange, the Stronghold, the Village, Khazard, Feldip, Prifddinas, the Poison Waste
+		for (int[] tile : new int[][]{{3185, 3508}, {2461, 3444}, {2542, 3170}, {2555, 3259}, {2488, 2850}, {3274, 6123}, {2339, 3109}})
+		{
+			assertFalse(at(trees, tile[0], tile[1], 0).needsItems);
+		}
+		int planted = 0;
+		for (Transport t : trees)
+		{
+			if (t.needsItems)
+			{
+				planted++;
+			}
+		}
+		assertEquals(5 * 12 + 1, planted);
+		int rings = 0;
+		for (Transport t : table.stops(Transport.Kind.FAIRY_RING))
+		{
+			if (t.needsItems)
+			{
+				rings++;
+			}
+		}
+		assertEquals(1, rings);
+		// a stop that is neither stays as it was
+		Transport exchange = at(trees, 3185, 3508, 0);
+		assertTrue(TransportTable.withoutOwned(java.util.Collections.singletonList(exchange)).get(0) == exchange);
+	}
+
+	@Test
 	public void learnedTransportsJoinTheTable()
 	{
 		int origin = Packed.of(2300, 3100, 0);

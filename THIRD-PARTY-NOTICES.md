@@ -2,10 +2,11 @@
 
 ## Shortest Path (routing data and map codec)
 
-The walkable-tile map (`collision-map.zip`) and the transport tables (`transports/*.tsv`) under
-`src/main/resources/com/slayersuite/route/`, and the map decoding in `WorldMap.java`, come from the
-Shortest Path RuneLite plugin by Skretzo and contributors, https://github.com/Skretzo/shortest-path,
-taken at the commit recorded in `SOURCE_COMMIT` and refreshed with `tools/sync-route-data.sh`.
+The walkable-tile map (`collision-map.zip`), the transport tables (`transports/*.tsv`) and the list
+of spirit tree patches (`spirit-tree-patches.tsv`) under `src/main/resources/com/slayersuite/route/`,
+and the map decoding in `WorldMap.java`, come from the Shortest Path RuneLite plugin by Skretzo and
+contributors, https://github.com/Skretzo/shortest-path, taken at the commit recorded in
+`SOURCE_COMMIT` and refreshed with `tools/sync-route-data.sh`.
 The mooring points in `src/main/resources/com/slayersuite/data/moorings.tsv`, each with the tile you step off onto
 and the game's dock id, come from the same plugin's `sailing/moorings.tsv` at commit
 a78c5f96b05ef324cde17b7f50d3c63ef8aeca59.

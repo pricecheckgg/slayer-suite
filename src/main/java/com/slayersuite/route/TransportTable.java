@@ -35,6 +35,7 @@ import net.runelite.api.Skill;
 public final class TransportTable
 {
 	private static final String DIR = "/com/slayersuite/route/transports/";
+	private static final String PATCHES = "/com/slayersuite/route/spirit-tree-patches.tsv";
 	private static final String OPTION = "menuOption menuTarget objectID";
 	/** The columns the reader knows. A value in any other column closes its row. */
 	private static final Set<String> COLUMNS = new HashSet<>(Arrays.asList(
@@ -96,8 +97,8 @@ public final class TransportTable
 		all.addAll(table("charter_ships.tsv", Transport.Kind.CHARTER, doubts));
 		all.addAll(table("teleportation_portals.tsv", Transport.Kind.PORTAL, doubts));
 		all.addAll(table("teleportation_levers.tsv", Transport.Kind.LEVER, doubts));
-		all.addAll(table("spirit_trees.tsv", Transport.Kind.SPIRIT_TREE, doubts));
-		all.addAll(withFairyCodes(table("fairy_rings.tsv", Transport.Kind.FAIRY_RING, doubts)));
+		all.addAll(withoutOwned(table("spirit_trees.tsv", Transport.Kind.SPIRIT_TREE, doubts)));
+		all.addAll(withFairyCodes(withoutOwned(table("fairy_rings.tsv", Transport.Kind.FAIRY_RING, doubts))));
 		all.addAll(table("gnome_gliders.tsv", Transport.Kind.GLIDER, doubts));
 		all.addAll(table("magic_mushtrees.tsv", Transport.Kind.MUSHTREE, doubts));
 		all.addAll(table("quetzals.tsv", Transport.Kind.QUETZAL, doubts));
@@ -153,6 +154,76 @@ public final class TransportTable
 			}
 			out.add(code == null ? t : new Transport(t.origin, t.destination, t.action, t.name, t.objectId, t.duration, code,
 				t.skills, t.quests, t.varbits, t.varplayers, t.needsItems, t.kind));
+		}
+		return out;
+	}
+
+	/**
+	 * Leaves out of routes the stops a player may not have: a spirit tree grown in a farming patch,
+	 * and the tree or ring of a player-owned house. The tables do not say whether they exist, and
+	 * the plugin cannot see it.
+	 */
+	static List<Transport> withoutOwned(List<Transport> stops)
+	{
+		List<int[]> patches = patches();
+		List<Transport> out = new ArrayList<>(stops.size());
+		for (Transport t : stops)
+		{
+			int x = Packed.x(t.origin);
+			int y = Packed.y(t.origin);
+			boolean owned = inHouse(x, y);
+			for (int[] p : patches)
+			{
+				owned |= x >= p[0] && y >= p[1] && x <= p[2] && y <= p[3];
+			}
+			out.add(owned ? t.closed() : t);
+		}
+		return out;
+	}
+
+	/** The player-owned house, which the game keeps apart from the world; the bounds are upstream's. */
+	private static boolean inHouse(int x, int y)
+	{
+		return x >= 1856 && x <= 2111 && y >= 7040 && y <= 7111;
+	}
+
+	/** The farming patches a spirit tree can grow in, each as x1, y1, x2, y2, from upstream's list. */
+	private static List<int[]> patches()
+	{
+		List<int[]> out = new ArrayList<>();
+		try (BufferedReader in = new BufferedReader(new InputStreamReader(resource(PATCHES), StandardCharsets.UTF_8)))
+		{
+			String header = in.readLine();
+			List<String> names = Arrays.asList((header == null ? "" : header.replaceFirst("^#\\s*", "")).split("\t"));
+			int[] at = {names.indexOf("x1"), names.indexOf("y1"), names.indexOf("x2"), names.indexOf("y2")};
+			String line;
+			while ((line = in.readLine()) != null)
+			{
+				if (line.startsWith("#") || line.trim().isEmpty())
+				{
+					continue;
+				}
+				String[] f = line.split("\t", -1);
+				int[] box = new int[4];
+				for (int i = 0; i < 4; i++)
+				{
+					box[i] = Integer.parseInt(f[at[i]].trim());
+				}
+				out.add(box);
+			}
+		}
+		catch (IOException e)
+		{
+			throw new UncheckedIOException(e);
+		}
+		catch (RuntimeException e)
+		{
+			throw new IllegalStateException("spirit tree patches could not be read", e);
+		}
+		if (out.isEmpty())
+		{
+			// without the patches nobody can say which trees are planted: better no routes than wrong ones
+			throw new IllegalStateException("no spirit tree patches in " + PATCHES);
 		}
 		return out;
 	}

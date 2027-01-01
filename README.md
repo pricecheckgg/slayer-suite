@@ -129,7 +129,7 @@ A chime when the task ends, an 8-bit encounter jingle when a superior spawns, a 
 
 - `src/main/resources/com/slayersuite/data/monsters.json`: one record per assignment. Names and aliases, the NPC ids that count, every variant with its combat level, Slayer experience, Hitpoints, attack styles, poison flags and rare drop rates, the superiors, every location with its map regions and whether it is multicombat, cannonable or safespottable, the master ranges, requirements, and the hand-maintained item rules and style.
 - `banks.tsv`, `masters.tsv`, `moorings.tsv` and `fairy-codes.tsv` beside it: every bank, every Slayer master, every mooring point with its dock id and every fairy ring code with its tile, for the route between tasks, Teleport to Boat and the dial helper.
-- `src/main/resources/com/slayersuite/route/`: the walkable-tile map and transport tables of the Shortest Path project, taken at the commit in `SOURCE_COMMIT` and refreshed with `tools/sync-route-data.sh`. `transports/extra-transports.tsv` holds ways those tables lack. See `THIRD-PARTY-NOTICES.md`.
+- `src/main/resources/com/slayersuite/route/`: the walkable-tile map, transport tables and spirit tree patch list of the Shortest Path project, taken at the commit in `SOURCE_COMMIT` and refreshed with `tools/sync-route-data.sh`. `transports/extra-transports.tsv` holds ways those tables lack. See `THIRD-PARTY-NOTICES.md`.
 
 Everything from the wiki is built by `tools/build-dataset.py`:
 
