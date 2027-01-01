@@ -9,6 +9,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import com.slayersuite.SlayerSuiteConfig;
@@ -62,6 +65,8 @@ public class RouteService
 	private static final long MEMORY_PAUSE_MS = 5 * 60_000L;
 	/** An estimate batch for the same spots from about the same place is good for this long. */
 	private static final long ESTIMATE_FRESH_MS = 5 * 60_000L;
+	/** A batch that ran out of time or room left spots without a cost: it is good for this long only. */
+	private static final long ESTIMATE_CUT_FRESH_MS = 30_000L;
 	private static final int SNAPSHOT_EVERY_TICKS = 100;
 
 	private final Client client;
@@ -71,7 +76,18 @@ public class RouteService
 	 * here would close a loop (routes, slaying mode, readiness, advisor, routes) and the plugin would not load.
 	 */
 	private volatile java.util.function.BooleanSupplier guideSource = () -> true;
-	private final ExecutorService executor = SearchThread.executor(IDLE_RELEASE_MS);
+	/** The search thread. Every start makes a new one when the last was shut down: stopping the plugin ends it for good. */
+	private volatile ExecutorService executor;
+	/** Counts the searches asked for and the pins set. A search publishes only while its number is still the latest. */
+	private final AtomicInteger generation = new AtomicInteger();
+	/** Held while the plan, the route and your place on it are written, so the tick and a search never write across each other. */
+	private final Object publishing = new Object();
+	/** True while the map is being loaded, so it is not queued a second time. */
+	private final AtomicBoolean loading = new AtomicBoolean();
+	/** After the load ran out of memory: not before this. */
+	private volatile long loadAfterMs;
+	/** True from the login screen or a world hop until you are back in the world. A scene load alone is neither. */
+	private volatile boolean away;
 	private final ReplanPolicy policy = new ReplanPolicy();
 
 	private volatile WorldMap map;
@@ -88,15 +104,15 @@ public class RouteService
 	private volatile boolean showingWalk;
 	private volatile WorldPoint target;
 	private volatile List<Planner.Landing> landings = Collections.emptyList();
-	private Future<?> pending;
-	private Future<?> estimating;
+	private volatile Future<?> pending;
+	private volatile Future<?> estimating;
 	/** The route is being shown: slaying mode is on. Otherwise the plan is only kept roughly current. */
 	private boolean guiding;
 	private volatile long lowMemoryUntilMs;
 	private volatile boolean memoryWarned;
 	private volatile boolean headroomWarned;
 	private long estimateSignature;
-	private long estimateAtMs;
+	private volatile long estimateAtMs;
 	private volatile Map<String, Integer> estimateResult;
 	private volatile java.util.function.Consumer<Map<String, Integer>> estimateDone;
 	private int tick;
@@ -119,12 +135,28 @@ public class RouteService
 		guideSource = source == null ? () -> true : source;
 	}
 
-	/** Starts loading the map; cheap to call again. */
+	/** Starts the search thread and the loading of the map; cheap to call again. */
 	public void start()
 	{
-		if (map == null && !loadFailed)
+		ExecutorService ex = executor;
+		if (ex == null || ex.isShutdown())
 		{
-			executor.submit(() ->
+			synchronized (this)
+			{
+				ex = executor;
+				if (ex == null || ex.isShutdown())
+				{
+					executor = SearchThread.executor(IDLE_RELEASE_MS);
+				}
+			}
+		}
+		if (client.getGameState() != GameState.LOGGED_IN)
+		{
+			away = true;
+		}
+		if (map == null && !loadFailed && System.currentTimeMillis() >= loadAfterMs && loading.compareAndSet(false, true))
+		{
+			Future<?> queued = submit(() ->
 			{
 				try
 				{
@@ -147,16 +179,89 @@ public class RouteService
 					loadFailed = true;
 					log.warn("Slayer Suite: routing data could not be loaded", e);
 				}
+				catch (OutOfMemoryError e)
+				{
+					// the client is short of memory right now: later, not again every few ticks
+					loadAfterMs = System.currentTimeMillis() + MEMORY_PAUSE_MS;
+					log.warn("Slayer Suite: no memory to load the routing data; it is tried again in a few minutes");
+				}
+				catch (Error e)
+				{
+					// unseen otherwise: a task's error ends in its Future, which nobody reads
+					loadFailed = true;
+					log.warn("Slayer Suite: routing data could not be loaded", e);
+				}
+				finally
+				{
+					loading.set(false);
+				}
 			});
+			if (queued == null)
+			{
+				loading.set(false);
+			}
 		}
 	}
 
 	public void stop()
 	{
-		executor.shutdownNow();
-		plan = null;
-		route = null;
-		target = null;
+		ExecutorService ex = executor;
+		if (ex != null)
+		{
+			ex.shutdownNow();
+		}
+		synchronized (publishing)
+		{
+			// a search still running may not publish into a service that has been stopped
+			generation.incrementAndGet();
+			plan = null;
+			route = null;
+			target = null;
+			from = 0;
+			onRoute = false;
+			showingWalk = false;
+		}
+		// work the stopped thread never ran is never done: forgotten here, or the next start would wait on it for ever
+		pending = null;
+		estimating = null;
+		estimateResult = null;
+		estimateDone = null;
+		loading.set(false);
+	}
+
+	/** Hands work to the search thread; null when the service was stopped meanwhile. */
+	private Future<?> submit(Runnable work)
+	{
+		ExecutorService ex = executor;
+		if (ex == null)
+		{
+			return null;
+		}
+		try
+		{
+			return ex.submit(work);
+		}
+		catch (RejectedExecutionException e)
+		{
+			return null;
+		}
+	}
+
+	/** Searches asked for and pins set so far. */
+	int searches()
+	{
+		return generation.get();
+	}
+
+	/** Drops the plan and the route; the pin stays. */
+	private void forget()
+	{
+		synchronized (publishing)
+		{
+			plan = null;
+			route = null;
+			onRoute = false;
+		}
 	}
 
 	public boolean ready()
@@ -216,8 +321,7 @@ public class RouteService
 		Set<Transport> u = new HashSet<>(usable);
 		u.addAll(found);
 		usable = u;
-		plan = null;
-		route = null;
+		forget();
 		policy.newInformation();
 	}
 
@@ -236,14 +340,25 @@ public class RouteService
 		{
 			return;
 		}
-		target = wp;
-		landings = l;
-		plan = null;
-		route = null;
-		from = 0;
-		onRoute = false;
-		showingWalk = false;
-		policy.newTarget();
+		synchronized (publishing)
+		{
+			// a search still running is for the old pin: it may not publish
+			generation.incrementAndGet();
+			target = wp;
+			landings = l;
+			plan = null;
+			route = null;
+			from = 0;
+			onRoute = false;
+			showingWalk = false;
+			policy.newTarget();
+		}
+		Future<?> running = pending;
+		if (running != null && !running.isDone())
+		{
+			// and it need not run on, least of all when the pin is gone
+			running.cancel(true);
+		}
 		if (wp != null)
 		{
 			request(ReplanPolicy.Why.TARGET);
@@ -295,9 +410,9 @@ public class RouteService
 			refreshUsable();
 		}
 		final int start = Packed.of(me.getWorldLocation());
-		final boolean keepOut = config.avoidWilderness();
+		final boolean avoid = config.avoidWilderness();
 		long now = System.currentTimeMillis();
-		long signature = estimateSignature(start, keepOut, usable.size(), targets);
+		long signature = estimateSignature(start, avoid, usable.size(), targets);
 		if (signature == estimateSignature && now - estimateAtMs < ESTIMATE_FRESH_MS)
 		{
 			// the same spots from about the same place with the same teleports: the last answer still holds
@@ -313,9 +428,10 @@ public class RouteService
 				return;
 			}
 		}
-		if (estimating != null && !estimating.isDone())
+		Future<?> batch = estimating;
+		if (batch != null && !batch.isDone())
 		{
-			estimating.cancel(true);
+			batch.cancel(true);
 		}
 		estimateSignature = signature;
 		estimateAtMs = now;
@@ -325,11 +441,13 @@ public class RouteService
 		final WorldMap m = map;
 		final TransportTable tt = table;
 		final List<Target> list = new ArrayList<>(targets);
-		final long deadline = System.nanoTime() + ESTIMATE_BATCH_NANOS;
 		final int wanted = Math.min(ESTIMATE_EXPANSIONS, expansions(MAX_EXPANSIONS));
-		estimating = executor.submit(() ->
+		estimating = submit(() ->
 		{
 			SearchBuffers buffers = SearchThread.buffers();
+			// the batch's time runs from here: counted from the asking, a batch that waited behind a search had none left
+			final long deadline = System.nanoTime() + ESTIMATE_BATCH_NANOS;
+			boolean cut = false;
 			Map<String, Integer> out = new HashMap<>();
 			for (Target t : list)
 			{
@@ -337,10 +455,10 @@ public class RouteService
 				{
 					return;
 				}
-				long left = deadline - System.nanoTime();
-				if (left <= 0)
+				if (System.nanoTime() >= deadline)
 				{
 					out.put(t.key, -1);
+					cut = true;
 					continue;
 				}
 				try
@@ -349,10 +467,19 @@ public class RouteService
 					if (budget == 0)
 					{
 						out.put(t.key, -1);
+						cut = true;
 						continue;
 					}
 					int goal = Router.walkableNear(m, t.tile);
-					Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, t.landings, keepOut, budget, Math.min(ESTIMATE_BUDGET_NANOS, left), 0, buffers);
+					// a plan is many searches: the deadline holds for all of them together
+					Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, t.landings, Router.keepOut(avoid, start, goal), budget, ESTIMATE_BUDGET_NANOS, 0, buffers, deadline);
+					if (System.nanoTime() >= deadline)
+					{
+						// cut short: what it has may not be its best way, so the spot counts as not costed
+						out.put(t.key, -1);
+						cut = true;
+						continue;
+					}
 					out.put(t.key, made != null && made.reached() ? made.ticks : -1);
 				}
 				catch (RuntimeException e)
@@ -368,6 +495,11 @@ public class RouteService
 			}
 			if (!Thread.currentThread().isInterrupted())
 			{
+				if (cut)
+				{
+					// spots were left without a cost: the answer is asked again soon, not kept for minutes
+					estimateAtMs = System.currentTimeMillis() - ESTIMATE_FRESH_MS + ESTIMATE_CUT_FRESH_MS;
+				}
 				estimateResult = out;
 				java.util.function.Consumer<Map<String, Integer>> to = estimateDone;
 				if (to != null)
@@ -545,13 +677,16 @@ public class RouteService
 		if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING)
 		{
 			// the pin stays; the way there is searched again once you are back in the world
-			plan = null;
-			route = null;
-			onRoute = false;
+			forget();
 			lastTile = Integer.MIN_VALUE;
+			// and what you may use is looked up again: another account may log in
+			snapshotTick = -1;
+			away = true;
 		}
-		else if (e.getGameState() == GameState.LOGGED_IN)
+		else if (e.getGameState() == GameState.LOGGED_IN && away)
 		{
+			// back after a login or a hop. Every scene load passes through here too, and is neither.
+			away = false;
 			loginTick = tick;
 		}
 	}
@@ -566,6 +701,13 @@ public class RouteService
 	public void onGameTick(GameTick t)
 	{
 		tick++;
+		boolean settled = loginTick >= 0 && tick - loginTick >= 8;
+		if (settled)
+		{
+			// quests and vars arrive a few ticks after login: what you may use is looked up again
+			loginTick = -1;
+			snapshotTick = -1;
+		}
 		if (target == null || client.getGameState() != GameState.LOGGED_IN)
 		{
 			return;
@@ -591,19 +733,16 @@ public class RouteService
 			// a level, a quest or an unlocked shortcut may have opened the way since the search that failed
 			refreshUsable();
 		}
-		if (loginTick >= 0 && tick - loginTick == 8)
+		if (settled)
 		{
-			// quests and vars arrive a few ticks after login: take the snapshot again and plan afresh
-			snapshotTick = -1;
+			// and the way is planned afresh with it
 			request(ReplanPolicy.Why.TARGET);
 			return;
 		}
 		if (inInstance())
 		{
 			// the map has no instances; the search over the loaded area stands in until you leave
-			plan = null;
-			route = null;
-			onRoute = false;
+			forget();
 			return;
 		}
 		int here = Packed.of(me.getWorldLocation());
@@ -625,9 +764,10 @@ public class RouteService
 		int idx = r.indexOf(here);
 		if (idx >= 0)
 		{
-			from = idx;
-			onRoute = true;
-			policy.onRoute(idx);
+			if (standOn(r, idx))
+			{
+				policy.onRoute(idx);
+			}
 			return;
 		}
 		// beside the route is still on it (a ride lands you next to its stop); further away means a new plan
@@ -650,12 +790,21 @@ public class RouteService
 		}
 		if (nearest <= OFF_ROUTE_TILES)
 		{
-			from = nearestAt;
-			onRoute = true;
-			policy.onRoute(nearestAt);
+			if (standOn(r, nearestAt))
+			{
+				policy.onRoute(nearestAt);
+			}
 			return;
 		}
-		onRoute = false;
+		synchronized (publishing)
+		{
+			if (route != r)
+			{
+				// a search has just published another route: it is read on the next tick
+				return;
+			}
+			onRoute = false;
+		}
 		if (p.teleport != null && Packed.chebyshev(here, p.start) <= 25 && Packed.plane(here) == Packed.plane(p.start))
 		{
 			// still where the plan was made, waiting to teleport
@@ -663,6 +812,45 @@ public class RouteService
 		}
 		// the plan left behind while nothing was drawn starts somewhere else: one fresh search as guiding returns
 		request(woke ? ReplanPolicy.Why.WAKE : ReplanPolicy.Why.DRIFT);
+	}
+
+	/** Notes your place on the route the tick read, unless a search has published another since. Client thread. */
+	private boolean standOn(Router.Route r, int index)
+	{
+		synchronized (publishing)
+		{
+			if (route != r)
+			{
+				return false;
+			}
+			from = index;
+			onRoute = true;
+			return true;
+		}
+	}
+
+	/**
+	 * Makes a finished search the plan, unless a newer search or another pin has taken its place.
+	 * Everything a reader goes by is written together. Search thread.
+	 */
+	void publish(Planner.Plan made, int number, int start)
+	{
+		synchronized (publishing)
+		{
+			if (number != generation.get())
+			{
+				return;
+			}
+			policy.result(made.reached(), start, System.currentTimeMillis());
+			// whenever a walk exists it is drawn, even when a teleport is quicker: the chevrons
+			// are what people follow, and the card still names the teleport
+			boolean walkShown = made.teleport != null && made.walk != null && made.walk.reached;
+			from = 0;
+			showingWalk = walkShown;
+			onRoute = made.teleport == null || walkShown;
+			route = walkShown ? made.walk : made.route;
+			plan = made;
+		}
 	}
 
 	/** Searches from where you stand to the target on the background thread, when the policy finds it worth it. Client thread. */
@@ -675,7 +863,8 @@ public class RouteService
 			return;
 		}
 		long now = System.currentTimeMillis();
-		boolean searching = pending != null && !pending.isDone();
+		Future<?> running = pending;
+		boolean searching = running != null && !running.isDone();
 		int standing = Packed.of(me.getWorldLocation());
 		if (!policy.take(why, now, guiding, searching, standing, Router.heuristic(standing, Packed.of(to))))
 		{
@@ -684,7 +873,7 @@ public class RouteService
 		if (searching)
 		{
 			// only a new pin or a teleport gets here while a search runs: its answer is already stale
-			pending.cancel(true);
+			running.cancel(true);
 		}
 		if (snapshotTick < 0 || tick - snapshotTick >= SNAPSHOT_EVERY_TICKS)
 		{
@@ -699,11 +888,12 @@ public class RouteService
 		final Set<Transport> allowed = usable;
 		final WorldMap m = map;
 		final TransportTable tt = table;
-		final boolean keepOut = config.avoidWilderness();
+		final boolean keepOut = Router.keepOut(config.avoidWilderness(), start, goal);
 		final int walkUpTo = Math.max(100, config.floorPathMaxDistance());
 		final List<Planner.Landing> l = landings;
 		final int wanted = expansions(MAX_EXPANSIONS);
-		pending = executor.submit(() ->
+		final int number = generation.incrementAndGet();
+		pending = submit(() ->
 		{
 			SearchBuffers buffers = SearchThread.buffers();
 			try
@@ -715,18 +905,12 @@ public class RouteService
 					return;
 				}
 				Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, l, keepOut, budget, SEARCH_BUDGET_NANOS, walkUpTo, buffers);
-				if (to.equals(target))
+				if (Thread.currentThread().isInterrupted())
 				{
-					policy.result(made.reached(), start, System.currentTimeMillis());
-					from = 0;
-					// whenever a walk exists it is drawn, even when a teleport is quicker: the chevrons
-					// are what people follow, and the card still names the teleport
-					boolean walkShown = made.teleport != null && made.walk != null && made.walk.reached;
-					showingWalk = walkShown;
-					onRoute = made.teleport == null || walkShown;
-					route = walkShown ? made.walk : made.route;
-					plan = made;
+					// cancelled part way: what it has is cut short, and says nothing about whether there is a way
+					return;
 				}
+				publish(made, number, start);
 			}
 			catch (RuntimeException e)
 			{

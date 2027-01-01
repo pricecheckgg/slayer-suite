@@ -229,4 +229,130 @@ public class RouteServiceSearchTest
 		assertNull(service.current());
 		assertEquals(0, service.remainingTiles());
 	}
+
+	private void state(GameState s)
+	{
+		net.runelite.api.events.GameStateChanged e = new net.runelite.api.events.GameStateChanged();
+		e.setGameState(s);
+		service.onGameStateChanged(e);
+	}
+
+	private void tick(int times)
+	{
+		for (int i = 0; i < times; i++)
+		{
+			service.onGameTick(new net.runelite.api.events.GameTick());
+		}
+	}
+
+	@Test
+	public void turningThePluginOffAndOnLeavesRoutingWorking() throws Exception
+	{
+		service.setTarget(GRAND_EXCHANGE);
+		await(GRAND_EXCHANGE);
+		service.stop();
+		assertNull(service.plan());
+		// asked while stopped: nothing is searched, and nothing is thrown at the game
+		service.setTarget(DRAYNOR);
+		tick(3);
+		assertNull(service.plan());
+		service.setTarget(null);
+		// the client keeps the plugin and this service across the switch: the same one is started again
+		service.start();
+		service.setTarget(DRAYNOR);
+		Planner.Plan again = await(DRAYNOR);
+		assertSameAsASearchOfItsOwn(LUMBRIDGE, DRAYNOR, again);
+		CountDownLatch done = new CountDownLatch(1);
+		service.estimate(Arrays.asList(new RouteService.Target("Exchange", Packed.of(GRAND_EXCHANGE), Collections.emptyList())), ticks -> done.countDown());
+		assertTrue("estimates run again too", done.await(60, TimeUnit.SECONDS));
+	}
+
+	@Test
+	public void aSceneLoadIsNotTakenForALogin() throws Exception
+	{
+		service.setTarget(GRAND_EXCHANGE);
+		Planner.Plan first = await(GRAND_EXCHANGE);
+		tick(2);
+		int asked = service.searches();
+		// walking on, the scene loads: LOADING, then LOGGED_IN again, as after every 36 tiles or so
+		for (int load = 0; load < 3; load++)
+		{
+			state(GameState.LOADING);
+			state(GameState.LOGGED_IN);
+			tick(12);
+		}
+		assertEquals("no search was asked for", asked, service.searches());
+		assertTrue(first == service.plan());
+		// a login is another matter: the login screen comes first, and the way is planned afresh
+		state(GameState.LOGIN_SCREEN);
+		assertNull(service.plan());
+		state(GameState.LOGGING_IN);
+		state(GameState.LOADING);
+		state(GameState.LOGGED_IN);
+		tick(12);
+		assertTrue("a search was asked for after the login", service.searches() > asked);
+		Planner.Plan after = await(GRAND_EXCHANGE);
+		assertTrue(first != after);
+		// and so is a world hop
+		asked = service.searches();
+		state(GameState.HOPPING);
+		state(GameState.LOADING);
+		state(GameState.LOGGED_IN);
+		tick(12);
+		assertTrue("a search was asked for after the hop", service.searches() > asked);
+		await(GRAND_EXCHANGE);
+	}
+
+	@Test
+	public void aSearchThatWasOvertakenPublishesNothing() throws Exception
+	{
+		service.setTarget(GRAND_EXCHANGE);
+		Planner.Plan current = await(GRAND_EXCHANGE);
+		Planner.Plan late = Planner.plan(service.map(), service.table(), usable(), Packed.of(VARROCK), Router.walkableNear(service.map(), Packed.of(DRAYNOR)), Collections.emptyList(), false, 400_000, 60_000_000_000L, 100);
+		assertTrue(late.reached());
+		// numbered before the latest: its pin was replaced, or a newer search began after it
+		service.publish(late, service.searches() - 1, Packed.of(VARROCK));
+		assertTrue(current == service.plan());
+		assertEquals(current.route.tiles, service.current().tiles);
+		// the latest one is what publishes
+		service.publish(late, service.searches(), Packed.of(VARROCK));
+		assertTrue(late == service.plan());
+		// and a pin taken away lets nothing through at all
+		service.setTarget(null);
+		service.publish(late, service.searches() - 1, Packed.of(VARROCK));
+		assertNull(service.plan());
+	}
+
+	@Test
+	public void theMapIsQueuedOnceHoweverOftenItIsAskedFor() throws Exception
+	{
+		// a second service, asked to start many times before its map is there
+		Client client = (Client) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Client.class}, (proxy, method, args) ->
+			method.getName().equals("getGameState") ? GameState.LOGIN_SCREEN : blank(method.getReturnType()));
+		SlayerSuiteConfig config = (SlayerSuiteConfig) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{SlayerSuiteConfig.class}, (proxy, method, args) -> blank(method.getReturnType()));
+		RouteService other = new RouteService(client, config);
+		try
+		{
+			for (int i = 0; i < 50; i++)
+			{
+				other.start();
+			}
+			for (int i = 0; i < 600 && !other.ready(); i++)
+			{
+				Thread.sleep(50);
+			}
+			assertTrue(other.ready());
+			WorldMap loaded = other.map();
+			TransportTable table = other.table();
+			// were more loads queued, they would run now and put another map in its place
+			Thread.sleep(400);
+			other.start();
+			assertTrue(loaded == other.map());
+			assertTrue(table == other.table());
+		}
+		finally
+		{
+			other.stop();
+		}
+	}
 }
