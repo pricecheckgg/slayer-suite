@@ -300,6 +300,12 @@ public interface SlayerSuiteConfig extends Config
 		return Notification.ON;
 	}
 
+	@ConfigItem(keyName = "alertGoading", name = "Goading worn off", description = "Warn half a minute before a goading potion wears off at a task spot, and again when it has.", section = alertsSection, position = 27)
+	default boolean alertGoading()
+	{
+		return true;
+	}
+
 	@ConfigItem(keyName = "notifyInfo", name = "Info: notification", description = "RuneLite notification for superior spawns, nearly done and task finished.", section = alertsSection, position = 32)
 	default Notification notifyInfo()
 	{

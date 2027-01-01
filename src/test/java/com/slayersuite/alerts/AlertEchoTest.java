@@ -72,6 +72,23 @@ public class AlertEchoTest
 		assertNull(AlertEngine.cannonAlert(null));
 	}
 
+	@Test
+	public void goadingIsSaidOnceBeforeItEndsAndOnceWhenItHas()
+	{
+		// a fresh dose is a hundred steps of six ticks
+		assertNull(AlertEngine.goadingAlert(0, 100));
+		assertNull(AlertEngine.goadingAlert(100, 99));
+		assertNull(AlertEngine.goadingAlert(10, 9));
+		assertEquals("Goading potion wears off in 29s", AlertEngine.goadingAlert(9, 8));
+		assertNull("said once, not on every step after", AlertEngine.goadingAlert(8, 7));
+		assertEquals("Goading potion has worn off", AlertEngine.goadingAlert(1, 0));
+		assertNull(AlertEngine.goadingAlert(0, 0));
+		// another dose near the end puts the timer back up: nothing to say
+		assertNull(AlertEngine.goadingAlert(3, 100));
+		// logging in with little left is still worth the warning once it crosses
+		assertNull(AlertEngine.goadingAlert(0, 5));
+	}
+
 	private static ChatMessage game(String text)
 	{
 		ChatMessage m = new ChatMessage();

@@ -41,6 +41,7 @@ import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.WidgetClosed;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.VarPlayerID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.Notifier;
 import net.runelite.client.config.Notification;
 import net.runelite.client.eventbus.Subscribe;
@@ -88,6 +89,10 @@ public class AlertEngine
 	 * events before the call returns, so anything that arrives in that time is the alert's own echo.
 	 */
 	private boolean delivering;
+	/** The goading potion's timer as the last tick saw it. The game counts it down one step every six ticks. */
+	private int goadingLeft;
+	/** At this many steps left, about half a minute, the warning comes. */
+	static final int GOADING_SOON = 8;
 	private final Map<Skill, Integer> peakBoost = new EnumMap<>(Skill.class);
 	private final Map<Skill, Integer> realLevels = new EnumMap<>(Skill.class);
 
@@ -359,6 +364,39 @@ public class AlertEngine
 
 	// ---------------------------------------------------------------- per-tick evaluation
 
+	/**
+	 * A goading potion lasts six minutes a dose and the monsters it is drunk for are not aggressive without it. Said
+	 * only at a task spot: teleporting away ends the potion, and that is no news.
+	 */
+	private void checkGoading()
+	{
+		int before = goadingLeft;
+		goadingLeft = client.getVarbitValue(VarbitID.GOADING_POTION_TIMER);
+		if (!config.alertGoading() || !tracker.hasTask() || !tracker.isInTaskArea() || !mode.get().active())
+		{
+			return;
+		}
+		String say = goadingAlert(before, goadingLeft);
+		if (say != null)
+		{
+			raise(AlertKind.GOADING, say);
+		}
+	}
+
+	/** What to say as the goading timer moves from one tick's value to the next, or null. One step is six ticks. */
+	static String goadingAlert(int before, int left)
+	{
+		if (before > 0 && left <= 0)
+		{
+			return "Goading potion has worn off";
+		}
+		if (before > GOADING_SOON && left > 0 && left <= GOADING_SOON)
+		{
+			return "Goading potion wears off in " + Math.round(left * 3.6) + "s";
+		}
+		return null;
+	}
+
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged e)
 	{
@@ -397,6 +435,7 @@ public class AlertEngine
 		// expire transients
 		active.values().removeIf(a -> a.expired(now));
 
+		checkGoading();
 		if (mode.get().active())
 		{
 			checkHitpoints();
