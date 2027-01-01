@@ -131,6 +131,36 @@
       ]
     },
     {
+      "name": "Jormungand's Prison",
+      "requires": [
+        {
+          "quest": "THE_FREMENNIK_EXILES"
+        }
+      ],
+      "teleports": [
+        {
+          "item": "Fremennik sea boots",
+          "hops": 3,
+          "x": 2643,
+          "y": 3675
+        },
+        {
+          "item": "Enchanted lyre",
+          "hops": 3,
+          "x": 2662,
+          "y": 3644
+        },
+        {
+          "fairy": "DKS",
+          "hops": 4
+        },
+        {
+          "poh": "Fairy ring",
+          "hops": 4
+        }
+      ]
+    },
+    {
       "name": "Karuulm Slayer Dungeon",
       "teleports": [
         {

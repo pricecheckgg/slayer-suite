@@ -225,6 +225,43 @@ public final class PanelText
 		return out;
 	}
 
+	/**
+	 * What a spot holds, when that is more than a number of the task's own monster: "20 Basilisk Knights"
+	 * on a Basilisks task, "5 Adults, 3 Babies", "18 warped". Null for "8 Basilisks" or "8 regular",
+	 * which the count of spawns already says.
+	 */
+	public static String spotHolds(String amount, String taskName)
+	{
+		if (amount == null || taskName == null)
+		{
+			return null;
+		}
+		String all = amount.trim();
+		if (all.isEmpty())
+		{
+			return null;
+		}
+		if (all.indexOf(',') >= 0)
+		{
+			// several kinds, or several floors: each with its own number
+			return all;
+		}
+		String kind = all.replaceFirst("^[0-9~+\\- ]+", "").trim();
+		String k = singular(kind);
+		String task = singular(taskName);
+		if (k.isEmpty() || k.equals("regular") || k.equals(task) || task.startsWith(k + " ") || task.endsWith(" " + k))
+		{
+			return null;
+		}
+		return all;
+	}
+
+	private static String singular(String s)
+	{
+		String t = s.toLowerCase(java.util.Locale.ROOT).trim();
+		return t.endsWith("s") ? t.substring(0, t.length() - 1) : t;
+	}
+
 	/** How to get to a spot and how long: "Xeric's talisman, 27s", "10m on foot", "On foot". The time is null when unknown. */
 	public static String travel(String via, String time)
 	{

@@ -14,6 +14,7 @@ import java.util.Map;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -473,5 +474,47 @@ public class PanelTextTest
 		String shown = PanelText.tooltip("A report with <b>markup</b> & more, long enough to be broken into more than one line.");
 		assertFalse(shown.contains("<b>"));
 		assertTrue(shown.contains("&lt;b&gt;markup&lt;/b&gt; &amp; more"));
+	}
+
+	@Test
+	public void aSpotSaysWhatItHoldsWhenThatIsNotTheTasksOwnMonster()
+	{
+		// the Basilisk Knights' rooms on a Basilisks task: the card names them
+		assertEquals("20 Basilisk Knights", PanelText.spotHolds("20 Basilisk Knights", "Basilisks"));
+		assertNull(PanelText.spotHolds("12 Basilisks", "Basilisks"));
+		assertNull(PanelText.spotHolds("8 Basilisks", "Basilisks"));
+		// other kinds that count for a task
+		assertEquals("18 Mutated Bloodvelds", PanelText.spotHolds("18 Mutated Bloodvelds", "Bloodveld"));
+		assertEquals("18 warped", PanelText.spotHolds("18 warped", "Jellies"));
+		assertEquals("1 Vorkath", PanelText.spotHolds("1 Vorkath", "Blue dragons"));
+		assertEquals("1 shellbane gryphon", PanelText.spotHolds("1 shellbane gryphon", "Gryphons"));
+		// several kinds, each with its number, are said as they are
+		assertEquals("5 Adults, 3 Babies", PanelText.spotHolds("5 Adults, 3 Babies", "Blue dragons"));
+		assertEquals("93 Dagannoth, 3 Dagannoth Kings", PanelText.spotHolds("93 Dagannoth, 3 Dagannoth Kings", "Dagannoth"));
+		// the ordinary kind under another word says nothing the count does not
+		assertNull(PanelText.spotHolds("8 regular", "Banshees"));
+		assertNull(PanelText.spotHolds("14 aberrant", "Aberrant spectres"));
+		assertNull(PanelText.spotHolds("10 Fire giants", "Fire giants"));
+		assertNull(PanelText.spotHolds("7", "Fire giants"));
+		assertNull(PanelText.spotHolds("", "Basilisks"));
+		assertNull(PanelText.spotHolds(null, "Basilisks"));
+		assertNull(PanelText.spotHolds("20 Basilisk Knights", null));
+	}
+
+	@Test
+	public void jormungandsPrisonHasItsQuestAndItsWaysIn()
+	{
+		TravelData travel = new TravelData(new Gson());
+		travel.load();
+		TravelData.Entry knights = travel.find("Jormungand's Prison southern rooms");
+		assertNotNull(knights);
+		assertTrue(knights == travel.find("Jormungand's Prison eastern rooms"));
+		assertEquals(1, knights.getRequires().size());
+		assertEquals("THE_FREMENNIK_EXILES", knights.getRequires().get(0).getQuest());
+		// the quest is one the client knows by that name
+		assertNotNull(net.runelite.api.Quest.valueOf(knights.getRequires().get(0).getQuest()));
+		assertTrue(knights.getTeleports().size() >= 2);
+		// the Fremennik Slayer Dungeon keeps its own entry
+		assertTrue(knights != travel.find("Fremennik Slayer Dungeon"));
 	}
 }

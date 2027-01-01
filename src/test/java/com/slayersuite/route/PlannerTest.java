@@ -116,4 +116,35 @@ public class PlannerTest
 		assertEquals(plain.ticks, whole.ticks);
 		assertEquals(plain.route.tiles, whole.route.tiles);
 	}
+
+	@Test
+	public void theBasiliskKnightsAreReachedByTheBoatFromRellekka()
+	{
+		// Jormungand's Prison under the Island of Stone: its southern rooms, where the knights are
+		int knights = Router.walkableNear(map, Packed.of(2428, 10387, 0));
+		int lumbridge = Packed.of(3222, 3218, 0);
+		Planner.Landing lyre = new Planner.Landing("Enchanted lyre", "carried", Packed.of(2662, 3644, 0), 10);
+		Planner.Plan p = Planner.plan(map, table, all, lumbridge, knights, Arrays.asList(lyre), true, 1_300_000, 4_000_000_000L);
+		assertTrue(p.reached());
+		assertNotNull(p.teleport);
+		assertEquals("Enchanted lyre", p.teleport.label);
+		boolean boat = false;
+		for (Router.Step s : p.route.steps)
+		{
+			boat |= s.transport.label().contains("Fremennik Boat");
+		}
+		assertTrue("the way goes by the boat to the Island of Stone", boat);
+		// a short run and a boat ride: a few minutes, not an expedition
+		assertTrue("ticks " + p.ticks, p.ticks < 400);
+		// without The Fremennik Exiles there is no way in
+		Set<Transport> noQuest = new HashSet<>();
+		for (Transport t : all)
+		{
+			if (!t.label().contains("Fremennik Boat"))
+			{
+				noQuest.add(t);
+			}
+		}
+		assertTrue(!Planner.plan(map, table, noQuest, Packed.of(2662, 3644, 0), knights, Collections.emptyList(), true, 400_000, 4_000_000_000L).reached());
+	}
 }

@@ -760,7 +760,13 @@ public class SlayerSuitePanel extends PluginPanel
 		{
 			has.add(label("Wilderness", small(), WARN));
 		}
-		for (String word : PanelText.spotHas(l.getCannon(), immune, l.getMulticombat(), l.getSafespot(), l.getSpawnCount()))
+		// what lives there, when it is not just the task's own monster: it says how many, so the count is left out
+		String holds = PanelText.spotHolds(l.getAmount(), rec == null ? null : rec.getName());
+		if (holds != null)
+		{
+			p.add(wrap(holds, Color.WHITE));
+		}
+		for (String word : PanelText.spotHas(l.getCannon(), immune, l.getMulticombat(), l.getSafespot(), holds == null ? l.getSpawnCount() : 0))
 		{
 			JLabel w = label(word, small(), DIM);
 			if (word.startsWith("cannon ("))
