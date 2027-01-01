@@ -53,6 +53,7 @@ import javax.inject.Inject;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.ImageIcon;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -79,6 +80,7 @@ import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.ui.components.materialtabs.MaterialTab;
 import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
 import net.runelite.client.util.AsyncBufferedImage;
+import net.runelite.client.util.ImageUtil;
 
 /**
  * The side panel, two tabs. Task: the task, the supplies when they run short, the spots ranked
@@ -1020,10 +1022,11 @@ public class SlayerSuitePanel extends PluginPanel
 				p.add(wrap(PanelText.plural(all.size() - 10, "more task") + " on the Loot tab", DIM));
 				break;
 			}
-			JPanel row = column();
+			JPanel text = column();
+			text.add(pair(t.getName() == null ? t.getKey() : t.getName(), Color.WHITE, PanelText.plural(t.getTasksFinished(), "task"), DIM));
+			text.add(wrap(t.hasRate() ? PanelText.rates(t.killsPerHour(), t.xpPerHour(), t.gpPerHour()) : PanelText.kills(t.getKills()) + ", no rate yet", DIM));
+			JPanel row = iconed(taskIcon(t), text);
 			row.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
-			row.add(pair(t.getName() == null ? t.getKey() : t.getName(), Color.WHITE, PanelText.plural(t.getTasksFinished(), "task"), DIM));
-			row.add(wrap(t.hasRate() ? PanelText.rates(t.killsPerHour(), t.xpPerHour(), t.gpPerHour()) : PanelText.kills(t.getKills()) + ", no rate yet", DIM));
 			p.add(tip(row, PanelText.historyWhy(t)));
 		}
 		return p;
@@ -1433,12 +1436,18 @@ public class SlayerSuitePanel extends PluginPanel
 			openedMonsters.add(t.getKey());
 			rebuildLoot(true);
 		});
-		return listRow(wrap(t.getName() == null ? t.getKey() : t.getName(), Color.WHITE, bold()), PanelText.totals(t.getKills(), t.getActiveMs(), t.getLootGp()), open,
+		return listRow(taskIcon(t), wrap(t.getName() == null ? t.getKey() : t.getName(), Color.WHITE, bold()), PanelText.totals(t.getKills(), t.getActiveMs(), t.getLootGp()), open,
 			PanelText.gp(t.getSlayerXp()) + " Slayer xp" + (t.getSuperiors() > 0 ? ", " + PanelText.plural(t.getSuperiors(), "superior") : "") + ".");
 	}
 
 	/** A card of two lines, a name and its totals, with a button at the right end of the first. */
 	private static JPanel listRow(JComponent name, String totals, JButton button, String tip)
+	{
+		return listRow(null, name, totals, button, tip);
+	}
+
+	/** As above, with an icon at the left of both lines. */
+	private static JPanel listRow(JLabel icon, JComponent name, String totals, JButton button, String tip)
 	{
 		JPanel p = card(false);
 		JPanel head = new Row(new BorderLayout(6, 0));
@@ -1447,9 +1456,66 @@ public class SlayerSuitePanel extends PluginPanel
 		east.setOpaque(false);
 		east.add(button, BorderLayout.NORTH);
 		head.add(east, BorderLayout.EAST);
-		p.add(head);
-		p.add(wrap(totals, DIM));
+		if (icon == null)
+		{
+			p.add(head);
+			p.add(wrap(totals, DIM));
+		}
+		else
+		{
+			JPanel text = column();
+			text.add(head);
+			text.add(wrap(totals, DIM));
+			p.add(iconed(icon, text));
+		}
 		return tip(p, tip);
+	}
+
+	private static final int ROW_ICON_W = 27;
+	private static final int ROW_ICON_H = 24;
+
+	/** A task's icon at list size; an empty box of the same size when it has none, so the names stay in line. */
+	private JLabel taskIcon(TaskStats t)
+	{
+		JLabel label = new JLabel();
+		Dimension size = new Dimension(ROW_ICON_W, ROW_ICON_H);
+		label.setPreferredSize(size);
+		label.setMinimumSize(size);
+		label.setVerticalAlignment(SwingConstants.TOP);
+		TaskRecord rec = t.getKey() == null ? null : dataset.byKey(t.getKey());
+		if (rec == null && t.getName() != null)
+		{
+			rec = dataset.find(t.getName());
+		}
+		if (rec == null || rec.getIconItemId() == null)
+		{
+			return label;
+		}
+		try
+		{
+			AsyncBufferedImage img = itemManager.getImage(rec.getIconItemId(), 1, false);
+			if (img != null)
+			{
+				Runnable set = () -> label.setIcon(new ImageIcon(ImageUtil.resizeImage(img, ROW_ICON_W, ROW_ICON_H)));
+				set.run();
+				// the sprite is drawn on the client thread a moment later
+				img.onLoaded(() -> SwingUtilities.invokeLater(set));
+			}
+		}
+		catch (RuntimeException ignored)
+		{
+			// no sprite
+		}
+		return label;
+	}
+
+	/** A piece with an icon at its left. */
+	private static JPanel iconed(JLabel icon, JComponent body)
+	{
+		JPanel row = new Row(new BorderLayout(6, 0));
+		row.add(icon, BorderLayout.WEST);
+		row.add(body, BorderLayout.CENTER);
+		return row;
 	}
 
 	/** Your own page for one monster: lifetime numbers, rates, best run, spots, best drops. */
