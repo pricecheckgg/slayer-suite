@@ -2,7 +2,7 @@ package com.slayersuite.route;
 
 import java.util.Arrays;
 
-/** An int to int map with open addressing, for the search's hundreds of thousands of tiles without boxing. */
+/** An int to int map with open addressing, for looking tiles up without boxing. */
 final class IntIntMap
 {
 	private static final int EMPTY = Integer.MIN_VALUE;
@@ -77,13 +77,32 @@ final class IntIntMap
 		return size;
 	}
 
+	/** Slots in the table, for counting the memory it holds. */
+	int capacity()
+	{
+		return keys.length;
+	}
+
+	/** Forgets every entry and keeps the arrays. */
+	void clear()
+	{
+		if (size > 0)
+		{
+			Arrays.fill(keys, EMPTY);
+			size = 0;
+		}
+	}
+
 	private void grow()
 	{
 		int[] oldKeys = keys;
 		int[] oldValues = values;
-		keys = new int[oldKeys.length * 2];
-		values = new int[oldKeys.length * 2];
-		Arrays.fill(keys, EMPTY);
+		// both or neither: with one array new and one old the next lookup would never end
+		int[] newKeys = new int[oldKeys.length * 2];
+		int[] newValues = new int[oldKeys.length * 2];
+		Arrays.fill(newKeys, EMPTY);
+		keys = newKeys;
+		values = newValues;
 		limit = keys.length / 2;
 		size = 0;
 		for (int i = 0; i < oldKeys.length; i++)

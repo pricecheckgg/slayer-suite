@@ -19,7 +19,7 @@ public final class Planner
 	/** A teleport or ride must save at least this many ticks, and this share of the walk, to replace it. */
 	static final int MARGIN_TICKS = 25;
 	static final double MARGIN_SHARE = 0.7;
-	/** Tiles a search to or from a network stop may look at; stops are close to roads, so this is plenty. */
+	/** Tiles a search to or from a network stop may look at; stops are close to roads, so this is plenty. Never more than the plan's own limit. */
 	static final int NETWORK_EXPANSIONS = 120_000;
 
 	/** Where a teleport you own puts you, and what it costs to use. */
@@ -107,8 +107,17 @@ public final class Planner
 	 */
 	public static Plan plan(WorldMap map, TransportTable table, Set<Transport> usable, int start, int goal, List<Landing> landings, boolean avoidWilderness, int maxExpansions, long budgetNanos, int walkUpTo)
 	{
+		return plan(map, table, usable, start, goal, landings, avoidWilderness, maxExpansions, budgetNanos, walkUpTo, new SearchBuffers());
+	}
+
+	/**
+	 * As above, with every search of the plan writing into the same buffers, which the calling
+	 * thread owns. A plan is a dozen searches or more, one after the other.
+	 */
+	static Plan plan(WorldMap map, TransportTable table, Set<Transport> usable, int start, int goal, List<Landing> landings, boolean avoidWilderness, int maxExpansions, long budgetNanos, int walkUpTo, SearchBuffers buffers)
+	{
 		// A short walk first: cheap, and it settles most cases.
-		Router.Route near = Router.find(map, table, usable, start, goal, maxExpansions, System.nanoTime() + budgetNanos, avoidWilderness, NEAR_TILES + 1);
+		Router.Route near = Router.find(map, table, usable, start, goal, maxExpansions, System.nanoTime() + budgetNanos, avoidWilderness, NEAR_TILES + 1, buffers);
 		if (near.reached && near.cost <= NEAR_TILES)
 		{
 			return new Plan(null, near, start, ticksFor(near.cost), near);
@@ -126,7 +135,7 @@ public final class Planner
 				continue;
 			}
 			int from = map.isBlocked(l.tile) && !table.from(l.tile).isEmpty() ? l.tile : Router.walkableNear(map, l.tile);
-			Router.Route r = Router.find(map, table, usable, from, goal, maxExpansions, System.nanoTime() + budgetNanos, avoidWilderness, cap);
+			Router.Route r = Router.find(map, table, usable, from, goal, maxExpansions, System.nanoTime() + budgetNanos, avoidWilderness, cap, buffers);
 			if (!r.reached)
 			{
 				continue;
@@ -140,6 +149,7 @@ public final class Planner
 		// Rides: from a stop near you to a stop near the spot, for every network you can use. Each
 		// search is small, pairs that cannot beat the best plan by straight line are skipped, and the
 		// walk to a stop near you is searched once however many far stops it serves.
+		int networkExpansions = Math.min(NETWORK_EXPANSIONS, maxExpansions);
 		for (Transport.Kind kind : table.networks())
 		{
 			List<Transport> usableStops = new ArrayList<>();
@@ -165,7 +175,7 @@ public final class Planner
 				{
 					continue;
 				}
-				Router.Route tail = Router.find(map, table, usable, far.origin, goal, NETWORK_EXPANSIONS, System.nanoTime() + budgetNanos, avoidWilderness, farCap);
+				Router.Route tail = Router.find(map, table, usable, far.origin, goal, networkExpansions, System.nanoTime() + budgetNanos, avoidWilderness, farCap, buffers);
 				if (!tail.reached)
 				{
 					continue;
@@ -185,7 +195,7 @@ public final class Planner
 					Router.Route head = heads.get(stopNear);
 					if (head == null)
 					{
-						head = Router.find(map, table, usable, start, stopNear.origin, NETWORK_EXPANSIONS, System.nanoTime() + budgetNanos, avoidWilderness, cap);
+						head = Router.find(map, table, usable, start, stopNear.origin, networkExpansions, System.nanoTime() + budgetNanos, avoidWilderness, cap, buffers);
 						heads.put(stopNear, head);
 					}
 					if (!head.reached)
@@ -207,7 +217,7 @@ public final class Planner
 		// beyond the point where it would tie.
 		int cap = best == null ? Integer.MAX_VALUE : (int) Math.max(walkUpTo + 1, Math.min(Integer.MAX_VALUE, 2L * ((best.ticks + MARGIN_TICKS) / MARGIN_SHARE) + 1));
 		int walkBudget = best == null ? maxExpansions : Math.min(maxExpansions, 400_000);
-		Router.Route walk = Router.find(map, table, usable, start, goal, walkBudget, System.nanoTime() + budgetNanos, avoidWilderness, cap);
+		Router.Route walk = Router.find(map, table, usable, start, goal, walkBudget, System.nanoTime() + budgetNanos, avoidWilderness, cap, buffers);
 		if (walk.reached)
 		{
 			int walkTicks = ticksFor(walk.cost);
