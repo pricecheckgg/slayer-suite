@@ -1,35 +1,30 @@
-generated 2026-10-30
-149 tasks, 433 monsters, 518 wiki pages
+generated 2027-01-01
+149 tasks, 602 monsters, 682 wiki pages
 
 monster pins merged: Slayer task/Abyssal demons (filled 0, added 1)
-monster pins merged: Slayer task/Ankou (filled 0, added 1)
 variants from monster page: Slayer task/Aquanites <- Aquanite
 monster pins merged: Slayer task/Aquanites (filled 0, added 1)
-monster pins merged: Slayer task/Araxytes (filled 4, added 1)
-monster pins merged: Slayer task/Aviansie (filled 2, added 0)
+monster pins merged: Slayer task/Araxytes (filled 0, added 1)
 monster pins merged: Slayer task/Bandits (filled 0, added 1)
 monster pins merged: Slayer task/Bats (filled 0, added 14)
 no overrides: bats
 monster pins merged: Slayer task/Bears (filled 0, added 11)
 no overrides: bears
-monster pins merged: Slayer task/Birds (filled 0, added 64)
+monster pins merged: Slayer task/Birds (filled 0, added 63)
 no overrides: birds
 monster pins merged: Slayer task/Black demons (filled 1, added 2)
 monster pins merged: Slayer task/Black dragons (filled 1, added 0)
-monster pins merged: Slayer task/Blue dragons (filled 1, added 1)
-monster pins merged: Slayer task/Brine rats (filled 1, added 0)
-monster pins merged: Slayer task/Cave crawlers (filled 4, added 0)
+monster pins merged: Slayer task/Blue dragons (filled 0, added 1)
 monster pins merged: Slayer task/Cave krakens (filled 0, added 1)
-monster pins merged: Slayer task/Cows (filled 7, added 9)
+monster pins merged: Slayer task/Cows (filled 0, added 9)
 no overrides: cows
 monster pins merged: Slayer task/Crabs (filled 0, added 25)
 no overrides: crabs
-monster pins merged: Slayer task/Crawling Hands (filled 2, added 0)
+no overrides: crocodiles
 monster pins merged: Slayer task/Custodian stalker (filled 0, added 2)
 no overrides: custodian-stalker
 monster pins merged: Slayer task/Dagannoth (filled 1, added 0)
 variants from monster page: Slayer task/Dark beast <- Dark beast
-monster pins merged: Slayer task/Dark beast (filled 2, added 0)
 monster pins merged: Slayer task/Dogs (filled 0, added 12)
 no overrides: dogs
 no variants table: Slayer task/Dragons
@@ -37,58 +32,57 @@ no location table: Slayer task/Dragons
 no overrides: dragons
 variants from monster page: Slayer task/Drakes <- Drake
 monster pins merged: Slayer task/Drakes (filled 0, added 1)
-monster pins merged: Slayer task/Dust devils (filled 3, added 0)
 monster pins merged: Slayer task/Dwarves (filled 0, added 2)
 no overrides: dwarves
 monster pins merged: Slayer task/Elves (filled 0, added 4)
 variants from monster page: Slayer task/Fire giants <- Fire giant
-monster pins merged: Slayer task/Fire giants (filled 2, added 2)
+monster pins merged: Slayer task/Fire giants (filled 1, added 2)
 monster pins merged: Slayer task/Fossil Island wyverns (filled 0, added 1)
 no monster infobox: Revenants
 monster pins merged: Slayer task/Ghosts (filled 0, added 1)
+no overrides: ghouls
 no variants table: Slayer task/Giants
 no location table: Slayer task/Giants
 no overrides: giants
-monster pins merged: Slayer task/Goblins (filled 9, added 15)
+monster pins merged: Slayer task/Goblins (filled 9, added 14)
 no overrides: goblins
-monster pins merged: Slayer task/Greater demons (filled 1, added 3)
+monster pins merged: Slayer task/Greater demons (filled 0, added 3)
 monster pins merged: Slayer task/Green dragons (filled 0, added 5)
-monster pins merged: Slayer task/Gryphons (filled 0, added 2)
+monster pins merged: Slayer task/Gryphons (filled 0, added 1)
 no overrides: gryphons
-monster pins merged: Slayer task/Hellhounds (filled 1, added 3)
+monster pins merged: Slayer task/Hellhounds (filled 2, added 3)
 monster pins merged: Slayer task/Hobgoblins (filled 0, added 10)
 no overrides: hobgoblins
 monster pins merged: Slayer task/Ice giants (filled 7, added 0)
-monster pins merged: Slayer task/Icefiends (filled 6, added 0)
 no overrides: icefiends
+no overrides: infernal-mages
 monster pins merged: Slayer task/Jellies (filled 0, added 1)
-monster pins merged: Slayer task/Lesser Nagua (filled 2, added 3)
 no overrides: lesser-nagua
 monster pins merged: Slayer task/Lesser demon (filled 1, added 4)
 monster pins merged: Slayer task/Lizardmen (filled 5, added 0)
-monster pins merged: Slayer task/Lizards (filled 1, added 4)
+monster pins merged: Slayer task/Lizards (filled 0, added 4)
 monster pins merged: Slayer task/Metal dragons (filled 2, added 0)
+no overrides: minotaurs
 monster pins merged: Slayer task/Molanisks (filled 1, added 0)
 monster pins merged: Slayer task/Monkeys (filled 0, added 2)
 no overrides: monkeys
-monster pins merged: Slayer task/Moss giants (filled 1, added 4)
-monster pins merged: Slayer task/Nechryael (filled 6, added 0)
+monster pins merged: Slayer task/Moss giants (filled 0, added 4)
 monster pins merged: Slayer task/Ogres (filled 0, added 3)
 no overrides: ogres
-monster pins merged: Slayer task/Pirate (filled 2, added 7)
+monster pins merged: Slayer task/Pirate (filled 0, added 7)
 no monster infobox: Hell-rat behemoth
 monster pins merged: Slayer task/Rats (filled 0, added 86)
 no overrides: rats
-monster pins merged: Slayer task/Red dragons (filled 2, added 1)
-monster pins merged: Slayer task/Scabarites (filled 1, added 1)
+monster pins merged: Slayer task/Red dragons (filled 1, added 1)
+monster pins merged: Slayer task/Scabarites (filled 0, added 1)
 monster pins merged: Slayer task/Scorpions (filled 0, added 27)
 no overrides: scorpions
 monster pins merged: Slayer task/Sea snakes (filled 0, added 1)
+monster pins merged: Slayer task/Shades (filled 0, added 1)
 no overrides: shades
 monster pins merged: Slayer task/Skeletons (filled 14, added 22)
-monster pins merged: Slayer task/Spiders (filled 5, added 64)
+monster pins merged: Slayer task/Spiders (filled 6, added 64)
 no overrides: spiders
-monster pins merged: Slayer task/Spiritual creatures (filled 6, added 0)
 variants from monster page: Slayer task/Suqah <- Suqah
 monster pins merged: Slayer task/Suqah (filled 0, added 2)
 monster pins merged: Slayer task/Trolls (filled 0, added 13)
@@ -99,8 +93,7 @@ variants from monster page: Slayer task/Wall beast <- Wall beast
 monster pins merged: Slayer task/Wall beast (filled 0, added 1)
 monster pins merged: Slayer task/Wolves (filled 11, added 18)
 no overrides: wolves
-monster pins merged: Slayer task/Wyrms (filled 5, added 0)
-monster pins merged: Slayer task/Zombies (filled 22, added 5)
+monster pins merged: Slayer task/Zombies (filled 24, added 6)
 fallback record from monster page: The Abyssal Sire <- Abyssal Sire
 fallback record from monster page: The Alchemical Hydra <- Alchemical Hydra
 fallback record from monster page: Araxxor <- Araxxor
@@ -109,14 +102,12 @@ fallback record from monster page: Black Knights <- Black Knight
 fallback record from monster page: Callisto <- Callisto
 fallback record from monster page: Catablepon <- Catablepon
 fallback record from monster page: Cave bugs <- Cave bug
-fallback record from monster page: Cave slimes <- Cave slime
 fallback record from monster page: Cerberus <- Cerberus
 fallback record from monster page: Chaos druids <- Chaos druid
 fallback record from monster page: The Chaos Elemental <- Chaos Elemental
 fallback record from monster page: The Chaos Fanatic <- Chaos Fanatic
 fallback record from monster page: Cockatrice <- Cockatrice
 fallback record from monster page: Crazy Archaeologists <- Crazy archaeologist
-fallback record from monster page: Crocodiles <- Crocodile
 core task without a wiki record: Dagannoth Kings
 fallback record from monster page: Dark warriors <- Dark warrior
 fallback record from monster page: Deranged Archaeologist <- Deranged archaeologist
@@ -126,12 +117,10 @@ fallback record from monster page: Fever spiders <- Fever spider
 fallback record from monster page: Fleshcrawlers <- Flesh Crawler
 fallback record from monster page: Frost dragons <- Frost dragon
 fallback record from monster page: General Graardor <- General Graardor
-fallback record from monster page: Ghouls <- Ghoul
 fallback record from monster page: The Giant Mole <- Giant Mole
 core task without a wiki record: The Grotesque Guardians
 fallback record from monster page: Harpie bug swarms <- Harpie Bug Swarm
 fallback record from monster page: Ice warriors <- Ice warrior
-fallback record from monster page: Infernal mages <- Infernal Mage
 fallback record from monster page: TzTok-Jad <- TzTok-Jad
 fallback record from monster page: Jungle horrors <- Jungle horror
 fallback record from monster page: The Kalphite Queen <- Kalphite Queen
@@ -144,7 +133,6 @@ fallback record from monster page: Lava Dragons <- Lava dragon
 fallback record from monster page: The Maggot King <- Maggot King
 fallback record from monster page: Magic axes <- Magic axe
 fallback record from monster page: Mammoths <- Mammoth
-fallback record from monster page: Minotaurs <- Minotaur
 fallback record from monster page: Mogres <- Mogre
 fallback record from monster page: Otherworldly beings <- Otherworldly being
 fallback record from monster page: The Phantom Muspah <- Phantom Muspah
@@ -169,23 +157,95 @@ fallback record from monster page: Werewolves <- Werewolf
 fallback record from monster page: Commander Zilyana <- Commander Zilyana
 fallback record from monster page: TzKal-Zuk <- TzKal-Zuk
 fallback record from monster page: Zulrah <- Zulrah
-superiors from the wiki table: 8 added, 3 base names dropped
+in the category but taken out of the game: aberrant-spectres: Bloodthirsty Repugnant spectre, Bloodthirsty spectre
+counts by Slayer category: abyssal-demons <- Reanimated abyssal, Respiratory system
+in the category but taken out of the game: abyssal-demons: Bloodthirsty abyssal demon
+counts by Slayer category: aquanites <- Elder aquanite
+counts by Slayer category: araxytes <- Acidic Araxyte, Mirrorback Araxyte, Ruptura Araxyte
+counts by Slayer category: aviansie <- Reanimated aviansie
+counts by Slayer category: banshees <- Ancient Banshee
+in the category but taken out of the game: banshees: Bloodthirsty banshee, Bloodthirsty twisted banshee
+counts by Slayer category: basilisks <- Basilisk Youngling, Typhor
+in the category but taken out of the game: basilisks: Bloodthirsty Basilisk Sentinel, Bloodthirsty basilisk
+counts by Slayer category: bears <- Reanimated bear
+counts by Slayer category: birds <- Duckling, Evil Chicken, Evil Chicken (hard), Giant Roc, Giant Roc (hard), Large chicken
+counts by Slayer category: black-demons <- Black demon (hard)
+in the category but taken out of the game: black-demons: Demon of Balance, Demon of Darkness, Demon of Light
+counts by Slayer category: black-dragons <- King Black Dragon (Echo)
+in the category but taken out of the game: bloodveld: Bloodthirsty Bloodveld, Bloodthirsty mutated Bloodveld
+in the category but taken out of the game: cave-crawlers: Bloodthirsty Crawler
+in the category but taken out of the game: cave-horrors: Bloodthirsty abomination
+counts by Slayer category: crawling-hands <- Skeletal Hand
+in the category but taken out of the game: crawling-hands: Bloodthirsty hand
+counts by Slayer category: custodian-stalker <- Ancient Custodian, Strange creature
+counts by Slayer category: dagannoth <- Blue dagannoth, Dagannoth mother, Dagannoth Prime (Echo), Dagannoth Rex (Echo), Dagannoth Supreme (Echo)
+counts by Slayer category: dark-beast <- Night beast
+in the category but taken out of the game: dark-beast: Bloodthirsty Night beast
+counts by Slayer category: drakes <- Guardian Drake
+in the category but taken out of the game: drakes: Bloodthirsty Drake
+in the category but taken out of the game: dust-devils: Bloodthirsty choke devil
+counts by Slayer category: fire-giants <- Branda the Fire Queen
+counts by Slayer category: gargoyles <- Definitely Not Dusk, Dusk (Echo)
+in the category but taken out of the game: gargoyles: Bloodthirsty gargoyle
+counts by Slayer category: ghosts <- Nazastarool, Revenant cyclops, Revenant dark beast, Revenant demon, Revenant dragon, Revenant goblin, Revenant hellhound, Revenant hobgoblin, Revenant imp, Revenant knight, Revenant maledictus, Revenant ork, Revenant pyrefiend, Tree spirit, Treus Dayth
+counts by Slayer category: goblins <- Giant goblin, Goblin guard, Goblin meat tenderiser, Mosschin, Reanimated goblin, Redeyes, Skoblin, Snailfeet, Snothead, Strongbones, Wormbrain
+in the category but listed under another task: goblins: Guard (dwarves)
+counts by Slayer category: greater-demons <- Judge of Yama
+counts by Slayer category: green-dragons <- Elvarg
+counts by Slayer category: hellhounds <- Bouncer, Cerberus (Echo), Reanimated hellhound
+in the category but taken out of the game: hydras: Bloodthirsty Hydra
+in the category but taken out of the game: infernal-mages: Bloodthirsty Mage
+in the category but taken out of the game: jellies: Bloodthirsty Jelly, Bloodthirsty Warped Jelly
+counts by Slayer category: kalphites <- Kalphite Queen (Echo), Reanimated kalphite
+in the category but taken out of the game: kurask: Bloodthirsty kurask
+counts by Slayer category: lesser-nagua <- Amoxliatl (Echo)
+counts by Slayer category: lesser-demon <- Reanimated demon
+counts by Slayer category: lizardmen <- Corrupt Lizardman, Corrupt Lizardman (hard)
+counts by Slayer category: minotaurs <- Reanimated minotaur
+counts by Slayer category: monkeys <- Duke, Maniacal Monkey Archer, Oipuis, Ouhai, Reanimated monkey, Uodai, Uyoro
+in the category but taken out of the game: nechryael: Bloodthirsty Nechryarch
+counts by Slayer category: ogres <- City guard, Enclave guard, Gorad, Ogre chieftain, Reanimated ogre
+in the category but taken out of the game: pyrefiends: Bloodthirsty Infernal pyrelord, Bloodthirsty pyrelord
+counts by Slayer category: rats <- Blessed giant rat
+counts by Slayer category: scabarites <- Giant Scarab (hard), Scarabs
+counts by Slayer category: sea-snakes <- Giant Sea Snake
+counts by Slayer category: shades <- Asyn shadow, Riyl shadow
+counts by Slayer category: skeletons <- Giant skeleton, Mosschin, Nazastarool, Redeyes, Skeletal miner, Skeletal Mystic, Skeleton brute, Skeleton captain, Skeleton fremennik, Skeleton heavy, Skeleton hero, Skeleton thug, Skeleton warlord, Skoblin, Snailfeet, Snothead, Strongbones, Ulfric
+in the category but listed under another task: skeletons: Greater Skeleton Hellhound (hellhounds), Skeleton Hellhound (hellhounds), Undead one (zombies)
+counts by Slayer category: smoke-devils <- Thermonuclear smoke devil (Echo)
+in the category but taken out of the game: smoke-devils: Bloodthirsty smoke devil
+counts by Slayer category: spiders <- Acidic Araxyte, Mirrorback Araxyte, Ruptura Araxyte
+counts by Slayer category: trolls <- Chuck up, Daddy's special water, Dinky the drink troll, Drink troll, Frenzied ice troll female, Frenzied ice troll grunt, Frenzied ice troll male, Frenzied ice troll runt, Reanimated troll, The rocks
+in the category but taken out of the game: turoth: Bloodthirsty Turoth
+counts by Slayer category: tzhaar <- Jal-Ak, Jal-AkRek-Ket, Jal-AkRek-Mej, Jal-AkRek-Xil, Jal-ImKot, Jal-MejJak, Jal-MejRah, Jal-Nib, JalTok-Jad, Jal-Xil, Jal-Zek, Ket-Zek, Reanimated TzHaar, Tok-Xil, Tz-Kek, Tz-Kih, TzTok-Jad-Rek, Yt-HurKot, Yt-MejKot
+counts by Slayer category: vampyres <- Count Draynor, Count Draynor (hard), Damien Leucurte, Dessous, Dessous (hard), Kroy, Ranis Drakan, Vanstrom Klause
+in the category but listed under another task: vampyres: Blood-starved venator (venators)
+counts by Slayer category: wolves <- Dire Wolf Alpha
+in the category but taken out of the game: wyrms: Bloodthirsty Shadow Wyrm
+counts by Slayer category: zombies <- A corpse, Nazastarool, Slash Bash, Summoned Zombie
+in the category but listed under another task: zombies: Skogre (ogres)
+counts by Slayer category: chaos-druids <- Chaos druid warrior, Elder Chaos druid, Reanimated chaos druid, Salarin the twisted
+counts by Slayer category: cockatrice <- Cockathrice, Moonlight Cockatrice
+in the category but taken out of the game: cockatrice: Bloodthirsty Cockathrice
+counts by Slayer category: ice-warriors <- Icelord, Kamil, Kamil (hard)
+counts by Slayer category: jungle-horrors <- Reanimated horror
+counts by Slayer category: rockslugs <- Giant rockslug
+in the category but taken out of the game: rockslugs: Bloodthirst rockslug[sic]
+Slayer categories: 117 on the wiki, 115 matched to a task, 163 monsters added from them
+Slayer categories without a task: Revenants, Undead Druids
+superiors from the wiki table: 6 added, 3 base names dropped
 travel points: 129 banks, 14 Slayer masters
 fairy ring codes: 53
-drop tables: 142 of 149 tasks carry rare drops (5698 rows at 1/16 or rarer)
+drop tables: 142 of 149 tasks carry rare drops (6258 rows at 1/16 or rarer)
 
-GAP CHECK: 5 tasks with no locations, 9 with locations but no map regions
+GAP CHECK: 5 tasks with no locations, 0 with locations but no map regions
   no locations: Dragons
   no locations: Giants
   no locations: The Maggot King
   no locations: The Shellbane Gryphon
   no locations: TzKal-Zuk
-  no regions: Commander Zilyana
-  no regions: Custodian stalker
-  no regions: Duke Sucellus
-  no regions: Sourhogs
-  no regions: The Leviathan
-  no regions: The Phantom Muspah
-  no regions: The Whisperer
-  no regions: Vardorvis
-  no regions: Venators
+
+note left out, it holds a live price: Drops Asyn remains, currently worth ....
+note left out, it holds a live price: Drops Fiyr remains, currently worth ....
+note left out, it holds a live price: Drops Urium remains, currently worth ....
+MARKUP CHECK: 0 strings with wiki markup left in them

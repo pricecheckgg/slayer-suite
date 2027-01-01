@@ -26,6 +26,12 @@ public class MonsterRecord
 	private String elementalWeakness;
 	private String category;
 	private boolean superior;
+	/**
+	 * Counts for the task by the wiki's Slayer category, but the task page does not list it among its variants
+	 * (a quest boss, a monster added to the game later). Known by name, so the attack guard and the hover card
+	 * treat it as the task's; left out of the task's drop odds and poison check, which stay with the listed variants.
+	 */
+	private boolean extra;
 	private List<String> locations = new ArrayList<>();
 	private List<String> notes = new ArrayList<>();
 	/** Rare drops (1/16 or rarer) from the wiki table, rarest first. */

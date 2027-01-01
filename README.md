@@ -138,7 +138,7 @@ python3 tools/build-dataset.py            # uses tools/cache, downloads only wha
 python3 tools/build-dataset.py --refresh  # re-download everything
 ```
 
-It reads every `Slayer task/<name>` page, follows each variant to its monster page for the infobox facts and drop tables, falls back to the monster page for core RuneLite task names that have no task page, reads the bank, master and fairy ring pages, and merges `tools/overrides.json`. It writes the data files, `DATA-ATTRIBUTION.md` (every page and revision used, with the licence) and `tools/report.txt` (coverage gaps).
+It reads every `Slayer task/<name>` page, follows each variant to its monster page for the infobox facts and drop tables, falls back to the monster page for core RuneLite task names that have no task page, reads the bank, master and fairy ring pages, and merges `tools/overrides.json`. A task page lists the common variants only, so the builder also asks the wiki's monster data which monsters are filed under each task's Slayer category and adds the ones the page leaves out, marked `extra`: they count for the task by name, and the task's drop odds and poison check stay with the listed variants. It writes the data files, `DATA-ATTRIBUTION.md` (every page and revision used, with the licence) and `tools/report.txt` (coverage gaps).
 
 Three hand-maintained files hold what the wiki does not state in a machine-readable way:
 

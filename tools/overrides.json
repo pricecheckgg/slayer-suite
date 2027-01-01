@@ -910,15 +910,6 @@
     ],
     "reviewed": "2026-10-25"
   },
-  "mutated-zygomites": {
-    "finishingItem": {
-      "anyOf": [
-        "fungicide_spray"
-      ],
-      "why": "finish them at 7 Hitpoints or below",
-      "threshold": 7
-    }
-  },
   "zulrah": {
     "extraLocations": [
       {

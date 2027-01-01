@@ -147,7 +147,7 @@ public class TaskRecord
 
 	private transient List<DropRecord> rareCache;
 
-	/** The rare drops of the monsters you grind this task on (superiors left out; a boss task uses the boss), rarest first, one row per item. */
+	/** The rare drops of the monsters you grind this task on (superiors and extras left out; a boss task uses the boss), rarest first, one row per item. */
 	public synchronized List<DropRecord> rareDrops()
 	{
 		List<DropRecord> cached = rareCache;
@@ -173,7 +173,7 @@ public class TaskRecord
 		{
 			for (MonsterRecord m : monsters)
 			{
-				if (m.isSuperior() || (regularOnly && !isRegular(m)) || m.getDrops() == null || m.getName() == null)
+				if (m.isSuperior() || m.isExtra() || (regularOnly && !isRegular(m)) || m.getDrops() == null || m.getName() == null)
 				{
 					continue;
 				}
@@ -219,10 +219,10 @@ public class TaskRecord
 		return null;
 	}
 
-	/** Not a superior and not a boss: the monsters you actually grind the task on. */
+	/** Not a superior, not a boss and not an extra: the monsters you actually grind the task on. */
 	private static boolean isRegular(MonsterRecord m)
 	{
-		if (m.isSuperior())
+		if (m.isSuperior() || m.isExtra())
 		{
 			return false;
 		}

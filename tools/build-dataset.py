@@ -2,12 +2,16 @@
 """Build the Slayer Suite monster dataset from the Old School RuneScape Wiki.
 
 Reads every "Slayer task/<name>" page plus the monster pages they link to,
-merges the hand-maintained overrides (required items, finishing items,
-protection, style) and writes:
+adds the monsters the wiki files under a task's Slayer category without
+listing them on the task page, merges the hand-maintained overrides
+(required items, finishing items, protection, style) and writes:
 
   src/main/resources/com/slayersuite/data/monsters.json
   DATA-ATTRIBUTION.md  (page list with revision ids, licence notice)
   tools/report.txt     (coverage report for the maintainer)
+
+Every string is written as plain text. What could not be made plain, or was
+left out on the way, is named in the report.
 
 Only the Python standard library is used. Responses are cached under
 tools/cache so a rebuild does not hit the wiki again; pass --refresh to
@@ -18,8 +22,10 @@ with a short pause).
 Usage:  python3 tools/build-dataset.py [--refresh] [--limit N]
 """
 import argparse
+import collections
 import datetime
 import hashlib
+import html
 import json
 import math
 import os
@@ -96,6 +102,46 @@ def list_task_pages(refresh=False):
     return real, mapping
 
 
+BUCKET_ROWS = 5000
+STRIP_MARK_RE = re.compile("\x7f?'\"`UNIQ--.*?-QINU`\"'\x7f?")
+
+
+def slayer_category_pages(refresh, report):
+    """Every monster page by Slayer category, from the wiki's monster data (one row for each version of a monster).
+
+    A task page's table lists the common variants only. The monster pages say for themselves which task they
+    count for, and the wiki collects that in its data store; this reads it. Returns
+    {category as norm(): (category, {page title: [monster names]})}."""
+    rows, offset = [], 0
+    while True:
+        q = ("bucket('infobox_monster').select('page_name','page_name_sub','name','slayer_category')"
+             ".where('slayer_category','!=',bucket.Null()).orderBy('page_name_sub','asc').limit(%d).offset(%d).run()" % (BUCKET_ROWS, offset))
+        d = fetch({"action": "bucket", "query": q}, refresh)
+        got = d.get("bucket") if isinstance(d, dict) else None
+        if not isinstance(got, list):
+            report.append("no Slayer category list from the wiki: %s" % (d.get("error") if isinstance(d, dict) else d))
+            print("WARNING: the wiki gave no Slayer category list; monsters the task pages do not list are missing", file=sys.stderr)
+            return {}
+        rows.extend(got)
+        if len(got) < BUCKET_ROWS:
+            break
+        offset += BUCKET_ROWS
+    out = {}
+    for r in rows:
+        # the data store keeps a rendered {{sic}} as the text "[sic]"
+        page, name = r.get("page_name"), one_line(re.sub(r"\s*\[sic\]", "", r.get("name") or ""))
+        if not page:
+            continue
+        for c in r.get("slayer_category") or []:
+            c = one_line(STRIP_MARK_RE.sub("", c))
+            if not c or c.lower() in ("no", "none", "bosses"):
+                continue
+            names = out.setdefault(norm(c), (c, {}))[1].setdefault(page, [])
+            if name and name not in names:
+                names.append(name)
+    return out
+
+
 # ---------------------------------------------------------------- wikitext helpers
 
 def split_top(text, sep="|"):
@@ -168,24 +214,72 @@ def template_params(tpl):
     return name, params, positional
 
 
+# Stands in for a value the wiki works out when it shows the page (a live price). It never reaches the output:
+# a note that holds one is left out, anywhere else it is dropped.
+LIVE = "\ufffc"
+# Footnotes, citations and markers: they show as a small superscript on the wiki, never as running text.
+SILENT_TEMPLATES = {"refn", "efn", "namedref", "note", "fact", "boostable", "main", "map", "^"}
+# Wrappers: the text is their first parameter.
+WRAPPER_TEMPLATES = {"nowrap", "sic"}
+LIST_TEMPLATES = {"plainlist", "flatlist", "ubl", "unbulleted list", "hlist"}
+LINK_TEMPLATES = {"plink", "plinkt", "plinkp", "ilink"}
+LIVE_TEMPLATES = {"gep", "geprice"}
+ORDINALS = {1: "1st", 2: "2nd", 3: "3rd"}
+# Templates met that nothing above renders; they go to the report so a new one is noticed.
+UNRENDERED = collections.Counter()
+# Notes left out because they hold a live value.
+LEFT_OUT = []
+
+
+def floor_words(params, pos):
+    """A {{FloorNumber}} as the wiki words it in British use: ground floor, 1st floor, 2nd floor."""
+    v = params.get("uk")
+    us = params.get("us")
+    if v is None and us is not None and re.fullmatch(r"\s*-?\d+\s*", us):
+        v = str(int(us) - 1)
+    if v is None and pos:
+        v = pos[0]
+    if v is None or not re.fullmatch(r"\s*-?\d+\s*", v):
+        return ""
+    n = int(v)
+    if n == 0:
+        return "ground floor"
+    if n < 0:
+        return "basement" if n == -1 else "basement level %d" % -n
+    return ORDINALS.get(n, "%dth" % n) + " floor"
+
+
 def render_template(tpl):
+    """A template as the words it shows. One that is not known renders to nothing, so its parameters cannot leak into text."""
     name, params, pos = template_params(tpl)
-    n = name.lower()
+    n = re.sub(r"\s+", " ", name.replace("_", " ")).strip().lower()
+    if n.startswith("template:"):
+        n = n[9:].strip()
     if n in ("yes", "no", "partial", "maybe"):
         return name.capitalize()
     if n == "scp":
-        return " ".join(pos[:2])
-    if n in ("plink", "plinkt", "plinkp"):
+        # a skill icon with its level; without a level it is the icon alone
+        return " ".join(pos[:2]) if len(pos) >= 2 and pos[1] else ""
+    if n in LINK_TEMPLATES:
         return params.get("txt", pos[0] if pos else "")
     if n == "floornumber":
-        return ""
+        return floor_words(params, pos)
     if n == "fairycode":
         return "fairy ring " + (pos[0] if pos else "")
-    if n in ("citetwitter", "citeforum", "citenews", "citegeneral", "refn", "main", "map", "citereddit", "citeyoutube", "citetext", "citepodcast", "citedev", "citepost", "citetext"):
+    if n in SILENT_TEMPLATES or n.startswith("cite"):
         return ""
-    if n == "sic":
+    if n in WRAPPER_TEMPLATES:
         return pos[0] if pos else ""
-    return " ".join(p for p in pos if p)
+    if n in LIST_TEMPLATES:
+        return "\n" + "\n".join(p for p in pos if p) + "\n"
+    if n == "na":
+        return pos[0] if pos else ""
+    if n in LIVE_TEMPLATES:
+        return LIVE
+    if n == "coins":
+        return pos[0] if pos else ""
+    UNRENDERED[n] += 1
+    return ""
 
 
 # ---------------------------------------------------------------- banks and Slayer masters
@@ -219,12 +313,7 @@ def map_centre(tpl):
 
 def clean_requirement(cell):
     """The requirements cell as plain words: quest names, 'Farming 85' for a skill template, nothing for None."""
-    s = cell
-    for tpl in find_templates(s):
-        s = s.replace(tpl, render_template(tpl))
-    s = re.sub(r"<ref[^>]*>.*?</ref>|<ref[^>]*/>", "", s, flags=re.S)
-    s = strip_markup(s).replace("<br>", "; ").replace("<br />", "; ").strip(" ;")
-    s = re.sub(r"\s+", " ", s)
+    s = one_line(cell)
     return "" if s.lower() in ("", "none", "-") else s
 
 
@@ -275,10 +364,9 @@ def build_travel_points(refresh, sources, report):
                 report.append(f"bank without coordinates: {row.strip()[:60]}")
                 continue
             cells = [c.strip() for c in re.split(r"\n\|", "\n" + row) if c.strip()]
-            name = template_params(maps[0])[1].get("name", "").strip()
+            name = one_line(template_params(maps[0])[1].get("name", ""))
             if not name or name == "name":
-                name = strip_markup(cells[0]).strip() if cells else "Bank"
-            name = re.sub(r"<ref[^>]*>.*?</ref>|<ref[^>]*/>", "", name, flags=re.S).strip()
+                name = one_line(cells[0]) if cells else "Bank"
             members = "yes" if re.search(r"\{\{Members\|Yes\}\}", row, re.I) else "no"
             req = clean_requirement(cells[-1]) if len(cells) >= 6 else ""
             if "classification" in req.lower() or not name:
@@ -299,7 +387,7 @@ def build_travel_points(refresh, sources, report):
             report.append(f"no map coordinates for Slayer master {npc}")
             continue
         loc = re.search(r"\|\s*location\s*=\s*([^\n]+)", text)
-        place = first_link(loc.group(1)) or strip_markup(loc.group(1)).strip() if loc else ""
+        place = first_link(loc.group(1)) or one_line(loc.group(1)) if loc else ""
         place = re.sub(r"\s*\(location\)", "", place).strip()
         place = MASTER_PLACES.get(npc, place) if not place else place
         masters.append((npc, centre[0], centre[1], centre[2], master_id, place))
@@ -457,7 +545,7 @@ def parse_drops(text):
         if end < 0:
             continue
         name, params, pos = template_params(text[m.start():end])
-        item = strip_markup(params.get("name", "")).strip()
+        item = one_line(params.get("name", ""))
         if not item or item.lower() in ("nothing", "coins"):
             continue
         heading = ""
@@ -487,7 +575,7 @@ def parse_drops(text):
             continue
         seen.add(key)
         row = {"name": item, "rarity": shown, "p": round(p, 9)}
-        qty = strip_markup(params.get("quantity", "")).strip()
+        qty = one_line(params.get("quantity", ""))
         if qty and qty != "1":
             row["qty"] = qty
         if where:
@@ -497,33 +585,125 @@ def parse_drops(text):
     return out
 
 
-def strip_markup(s):
+REF_RE = re.compile(r"<ref\b[^>]*/>|<ref\b[^>]*>.*?</ref\s*>", re.S | re.I)
+# Tags whose content is not text of the page: galleries, maps, code.
+HIDDEN_RE = re.compile(r"<(gallery|imagemap|mapframe|maplink|math|score|syntaxhighlight|timeline)\b[^>]*>.*?</\1\s*>", re.S | re.I)
+BREAK_RE = re.compile(r"</?\s*(?:br|li|p|div|tr)\b[^>]*>", re.I)
+TAG_RE = re.compile(r"</?[A-Za-z][^<>]*>")
+INNER_LINK_RE = re.compile(r"\[\[([^\[\]]*)\]\]")
+# The client's fonts have no en dash, no curly quotes and no thin space. They show as a blank box, so the plain ones go out.
+PLAIN_CHARS = {
+    0x2010: "-", 0x2011: "-", 0x2012: "-", 0x2013: "-", 0x2212: "-",
+    0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"',
+    0x00A0: " ", 0x2002: " ", 0x2003: " ", 0x2007: " ", 0x2009: " ", 0x200A: " ", 0x202F: " ",
+    0x200B: None, 0x200C: None, 0x200D: None, 0x2060: None, 0xFEFF: None, 0x00AD: None,
+}
+
+
+def link_text(m):
+    inner = m.group(1)
+    target = inner.split("|", 1)[0].strip()
+    if re.match(r"(File|Image|Category)\s*:", target, re.I):
+        return ""
+    return inner.split("|", 1)[1] if "|" in inner else inner.lstrip(":")
+
+
+def plain(s):
+    """Wikitext as the words a reader sees, lines kept. May hold the LIVE mark."""
     if s is None:
         return ""
     s = re.sub(r"<!--.*?-->", "", s, flags=re.S)
-    s = re.sub(r"<ref[^>/]*/>", "", s)
-    s = re.sub(r"<ref[^>]*>.*?</ref>", "", s, flags=re.S)
-    for _ in range(3):
-        for tpl in find_templates(s):
-            s = s.replace(tpl, render_template(tpl), 1)
-    s = re.sub(r"\[\[(?:File|Image):[^\]]*\]\]", "", s, flags=re.I)
-    s = re.sub(r"\[\[([^\]|]*)\|([^\]]*)\]\]", r"\2", s)
-    s = re.sub(r"\[\[([^\]]*)\]\]", r"\1", s)
-    s = re.sub(r"\[https?://\S+\s+([^\]]*)\]", r"\1", s)
-    s = re.sub(r"'''?", "", s)
-    s = re.sub(r"<br\s*/?>", ", ", s, flags=re.I)
-    s = re.sub(r"<[^>]+>", "", s)
-    s = s.replace("&nbsp;", " ")
-    s = re.sub(r"[ \t]+", " ", s)
+    s = REF_RE.sub("", s)
+    s = HIDDEN_RE.sub("", s)
+    for _ in range(10):
+        tpls = find_templates(s)
+        if not tpls:
+            break
+        for tpl in tpls:
+            if balanced_end(tpl, 0) != len(tpl):
+                # never closed: keep the words, lose the braces
+                s = s.replace(tpl, tpl[2:], 1)
+            else:
+                s = s.replace(tpl, render_template(tpl), 1)
+    s = s.replace("{{", "").replace("}}", "")
+    # innermost links first, so a file link with links in its caption goes as a whole
+    for _ in range(6):
+        t = INNER_LINK_RE.sub(link_text, s)
+        if t == s:
+            break
+        s = t
+    s = s.replace("[[", "").replace("]]", "")
+    s = re.sub(r"\[https?://[^\s\]]+\s+([^\]]*)\]", r"\1", s)
+    s = re.sub(r"\[https?://[^\s\]]+\]", "", s)
+    s = re.sub(r"'{2,}", "", s)
+    s = BREAK_RE.sub("\n", s)
+    s = TAG_RE.sub("", s)
+    s = html.unescape(s).translate(PLAIN_CHARS)
+    s = re.sub(r"[ \t\r\f\v]+", " ", s)
+    return "\n".join(ln.strip() for ln in s.split("\n")).strip()
+
+
+def tidy(s):
+    """Repairs what a dropped template or footnote leaves behind: empty brackets, a space before a comma."""
+    s = re.sub(r"\(\s+", "(", s)
+    s = re.sub(r"\s+\)", ")", s)
+    s = re.sub(r"\(\)", "", s)
+    s = re.sub(r" +([,;.!?])(?=\s|$)", r"\1", s)
+    s = re.sub(r",(?:\s*,)+", ",", s)
+    s = re.sub(r"  +", " ", s)
     return s.strip(" ,;")
 
 
+def strip_markup(s):
+    """Wikitext as plain text. Line breaks of the source are kept, each line tidied."""
+    return "\n".join(tidy(ln) for ln in plain(s).replace(LIVE, "").split("\n")).strip()
+
+
+def join_lines(text):
+    """Lines and list items as one line: a comma between them, unless the line before already ends a clause."""
+    out = ""
+    for ln in text.split("\n"):
+        ln = tidy(ln.strip().lstrip("*#:;").strip())
+        if not ln:
+            continue
+        if not out:
+            out = ln
+        elif out[-1] in ",;:.!?":
+            out += " " + ln
+        else:
+            out += ", " + ln
+    return tidy(out)
+
+
+def one_line(s):
+    """Wikitext as one line of plain text, for a name, an amount or any other single value."""
+    return join_lines(plain(s).replace(LIVE, ""))
+
+
+def place_name(s):
+    """A place as named on the wiki, without the floor: the floor is kept as a number, and a name must not change with it."""
+    s = s or ""
+    for tpl in find_templates(s, "FloorNumber"):
+        s = s.replace(tpl, "")
+    return one_line(s)
+
+
+def page_links(s):
+    """(page title, shown text) of every link in the text; files, images and categories left out."""
+    out = []
+    for m in re.finditer(r"\[\[([^\]|]*)(?:\|([^\]]*))?\]\]", s or ""):
+        t = m.group(1).strip().lstrip(":")
+        if not t or re.match(r"(File|Image|Category)\s*:", t, re.I):
+            continue
+        page = t.split("#")[0].strip()
+        if page:
+            out.append((page, one_line(m.group(2)) if m.group(2) else page))
+    return out
+
+
 def first_link(s):
-    for m in re.finditer(r"\[\[([^\]|]*)(?:\|[^\]]*)?\]\]", s):
-        t = m.group(1).strip()
-        if not re.match(r"(File|Image):", t, re.I):
-            return t.split("#")[0]
-    return None
+    links = page_links(s)
+    return links[0][0] if links else None
 
 
 def first_number(s):
@@ -537,13 +717,43 @@ def first_number(s):
     return int(v) if v.is_integer() else v
 
 
-def bullet_lines(cell):
+def top_lines(text):
+    """The lines of a cell, split only outside templates, so a list template or a map stays whole."""
+    out, depth, start, i, n = [], 0, 0, 0, len(text)
+    while i < n:
+        two = text[i:i + 2]
+        if two == "{{":
+            depth += 1
+            i += 2
+            continue
+        if two == "}}":
+            depth -= 1
+            i += 2
+            continue
+        if text[i] == "\n" and depth <= 0:
+            out.append(text[start:i])
+            start = i + 1
+        i += 1
+    out.append(text[start:])
+    return out
+
+
+def bullet_lines(cell, clean=None):
+    """One plain line per list item or line of a table cell. A line that holds a live value is left out and reported."""
+    text = REF_RE.sub("", re.sub(r"<!--.*?-->", "", cell or "", flags=re.S))
     out = []
-    for line in (cell or "").splitlines():
-        t = line.strip()
+    for line in top_lines(text):
+        t = line.strip().lstrip("*#").strip()
         if not t:
             continue
-        t = strip_markup(t.lstrip("*#").strip())
+        if clean is not None:
+            t = clean(t)
+        else:
+            p = plain(t)
+            if LIVE in p:
+                LEFT_OUT.append(join_lines(p.replace(LIVE, "...")))
+                continue
+            t = join_lines(p)
         if t:
             out.append(t)
     return out
@@ -587,6 +797,16 @@ def clean_header(h):
     return re.sub(r"\s+", " ", strip_markup(h)).strip().lower()
 
 
+def cell_content(c):
+    """A table cell without its attributes. As the wiki reads it: on the cell's first line, what stands before
+    the first single pipe is attributes (style, a sort value, or junk it drops), unless a link is in it."""
+    first, nl, rest = c.partition("\n")
+    parts = split_top(first, "|")
+    if len(parts) > 1 and "[[" not in parts[0]:
+        first = "|".join(parts[1:])
+    return first + nl + rest
+
+
 def parse_table(tbl):
     header, rows, cur = [], [], []
     for ln in table_lines(tbl):
@@ -604,10 +824,7 @@ def parse_table(tbl):
         if ln.startswith("|"):
             body = ln[1:]
             for c in split_top(body, "||"):
-                m = re.match(r'\s*((?:[a-z]+="[^"]*"\s*)+)\|(.*)', c, re.S)
-                if m:
-                    c = m.group(2)
-                cur.append(c)
+                cur.append(cell_content(c))
     if cur:
         rows.append(cur)
     return header, rows
@@ -635,6 +852,30 @@ def region_id(x, y):
     return ((x >> 6) << 8) | (y >> 6)
 
 
+COORD = r"(\d+(?:\.\d+)?)"
+PLAIN_PIN_RE = re.compile(r"\s*" + COORD + r"\s*,\s*" + COORD)
+XY_PIN_RE = re.compile(r"x\s*[:=]\s*" + COORD + r"\s*,\s*y\s*[:=]\s*" + COORD)
+
+
+def map_points(params, pos):
+    """The pins of a {{Map}} or a {{LocLine}}, in the order written. The wiki writes a pin two ways, "3421,10153" and
+    "x:3421,y:10153", often both in one template, and a lone pin as x= and y=. Reading one way only loses the rest."""
+    pts = []
+    for item in pos:
+        m = PLAIN_PIN_RE.match(item)
+        if m:
+            pts.append((int(float(m.group(1))), int(float(m.group(2)))))
+            continue
+        for m in XY_PIN_RE.finditer(item):
+            pts.append((int(float(m.group(1))), int(float(m.group(2)))))
+    for v in params.values():
+        for m in XY_PIN_RE.finditer(v):
+            pts.append((int(float(m.group(1))), int(float(m.group(2)))))
+    if not pts and re.fullmatch(r"\s*" + COORD + r"\s*", params.get("x", "")) and re.fullmatch(r"\s*" + COORD + r"\s*", params.get("y", "")):
+        pts.append((int(float(params["x"])), int(float(params["y"]))))
+    return pts
+
+
 # ---------------------------------------------------------------- page parsers
 
 def parse_slayer_infobox(text):
@@ -643,28 +884,28 @@ def parse_slayer_infobox(text):
         return {}
     _, p, _ = template_params(tpls[0])
     rec = {
-        "name": strip_markup(p.get("name", "")),
+        "name": one_line(p.get("name", "")),
         "slayerLevel": None,
         "combatLevel": None,
         "otherRequirements": None,
         "taskId": None,
         "masters": {},
     }
-    sk = strip_markup(p.get("skillreq", ""))
+    sk = one_line(p.get("skillreq", ""))
     m = re.search(r"Slayer\s+(\d+)", sk)
     rec["slayerLevel"] = int(m.group(1)) if m else 1
-    cb = strip_markup(p.get("combatreq", ""))
+    cb = one_line(p.get("combatreq", ""))
     m = re.search(r"(\d+)", cb)
     rec["combatLevel"] = int(m.group(1)) if m else None
-    other = strip_markup(p.get("otherreq", ""))
+    other = one_line(p.get("otherreq", ""))
     rec["otherRequirements"] = None if other.lower() in ("", "none", "no") else other
-    tid = strip_markup(p.get("id", ""))
+    tid = one_line(p.get("id", ""))
     rec["taskId"] = int(tid) if tid.isdigit() else None
     for master in MASTERS:
         raw = p.get(master)
         if not raw:
             continue
-        txt = strip_markup(raw)
+        txt = one_line(raw)
         ranges = []
         for mm in re.finditer(r"(\d+)\s*[-–]\s*(\d+)(?:\s*\((\d+)\s*[-–]\s*(\d+)\))?", txt):
             r = {"min": int(mm.group(1)), "max": int(mm.group(2))}
@@ -694,21 +935,26 @@ def parse_variants(text):
         for cells in rows:
             if cm is None or cm >= len(cells):
                 continue
-            target = first_link(cells[cm])
-            label = strip_markup(cells[cm])
-            if not target and not label:
+            links = page_links(cells[cm])
+            label = one_line(cells[cm])
+            if not links and not label:
                 continue
             notes = bullet_lines(cells[cn]) if cn is not None and cn < len(cells) else []
             ntxt = " ".join(notes).lower()
-            out.append({
-                "page": target or label,
-                "label": label or target,
-                "combatText": strip_markup(cells[cc]) if cc is not None and cc < len(cells) else "",
-                "slayerXpText": strip_markup(cells[ci]) if ci < len(cells) else "",
-                "locations": bullet_lines(cells[cl]) if cl is not None and cl < len(cells) else [],
+            row = {
+                "combatText": one_line(cells[cc]) if cc is not None and cc < len(cells) else "",
+                "slayerXpText": one_line(cells[ci]) if ci < len(cells) else "",
+                "locations": bullet_lines(cells[cl], place_name) if cl is not None and cl < len(cells) else [],
                 "notes": notes,
                 "superior": ("superior slayer monster" in ntxt) or ("superior variant" in ntxt) or ("superior version" in ntxt),
-            })
+            }
+            if len(links) > 1:
+                # one row for several monsters (the three Dagannoth Kings): a variant each, named as linked
+                for i, (target, shown) in enumerate(links):
+                    out.append(dict(row, page=target, label=shown, shared=i > 0, locations=list(row["locations"]), notes=list(notes)))
+            else:
+                target = links[0][0] if links else None
+                out.append(dict(row, page=target or label, label=label or target, shared=False))
     return out
 
 
@@ -720,7 +966,7 @@ def parse_locations(text):
             continue
         cl = col(header, "location")
         cmap = col(header, "maplink", "map")
-        ca = col(header, "amount")
+        ca = col(header, "amount", "spawns")
         cmu = col(header, "multicombat", "multi")
         cs = col(header, "safespottable", "safespot")
         cn = col(header, "notes")
@@ -734,8 +980,7 @@ def parse_locations(text):
                 v = fp.get("uk") or fp.get("us") or (fpos[0] if fpos else None)
                 if v and re.match(r"-?\d+", v):
                     floor = int(re.match(r"-?\d+", v).group(0))
-            name = strip_markup(raw)
-            name = re.sub(r"\(\s*\)", "", name).strip(" ,")
+            name = place_name(raw)
             coords, plane, map_id = [], None, None
             if cmap is not None and cmap < len(cells):
                 for tpl in find_templates(cells[cmap], "Map"):
@@ -744,10 +989,7 @@ def parse_locations(text):
                         plane = int(mp["plane"])
                     if mp.get("mapid", "").strip().lstrip("-").isdigit():
                         map_id = int(mp["mapid"])
-                    for item in mpos:
-                        m = re.match(r"\s*(\d+)\s*,\s*(\d+)", item)
-                        if m:
-                            coords.append((int(m.group(1)), int(m.group(2))))
+                    coords.extend(map_points(mp, mpos))
             regions = sorted({region_id(x, y) for x, y in coords})
             cx = cy = None
             if coords:
@@ -765,7 +1007,7 @@ def parse_locations(text):
                 "y": cy,
                 "pins": [[x, y] for x, y in coords[:80]],
                 "spawnCount": len(coords),
-                "amount": strip_markup(cells[ca]) if ca is not None and ca < len(cells) else "",
+                "amount": one_line(cells[ca]) if ca is not None and ca < len(cells) else "",
                 "multicombat": yesno(cells[cmu]) if cmu is not None and cmu < len(cells) else None,
                 "cannon": yesno(cells[cc]) if cc < len(cells) else None,
                 "safespot": yesno(cells[cs]) if cs is not None and cs < len(cells) else None,
@@ -782,18 +1024,18 @@ def parse_locline_locations(text):
     out = {}
     for tpl in find_templates(text, "LocLine", deep=True):
         _, params, pos = template_params(tpl)
-        name = strip_markup(params.get("location", ""))
+        raw = params.get("location", "")
+        name = place_name(raw)
         if not name:
             continue
-        coords = []
-        for item in pos + list(params.values()):
-            for m in re.finditer(r"x\s*[:=]\s*(\d+)\s*,\s*y\s*[:=]\s*(\d+)", item):
-                coords.append((int(m.group(1)), int(m.group(2))))
+        coords = map_points(params, pos)
         plane = None
         if params.get("plane", "").strip().isdigit():
             plane = int(params["plane"])
-        rec = out.setdefault(name, {"name": name, "page": first_link(params.get("location", "")), "floor": None, "plane": plane, "mapId": None,
-                                    "regions": [], "x": None, "y": None, "spawnCount": 0, "amount": "", "multicombat": None, "cannon": None, "safespot": None, "notes": [], "coords": []})
+        # "Place (1st floor)" rows are one place, apart from a plain "Place" row: their pins are on other planes
+        upstairs = bool(re.search(r"\(\s*\{\{\s*FloorNumber[^{}]*\}\}\s*\)", raw, re.I))
+        rec = out.setdefault((name, upstairs), {"name": name, "upstairs": upstairs, "page": first_link(raw), "floor": None, "plane": plane, "mapId": None,
+                                                "regions": [], "x": None, "y": None, "spawnCount": 0, "amount": "", "multicombat": None, "cannon": None, "safespot": None, "notes": [], "coords": []})
         rec["coords"].extend(coords)
     result = []
     for rec in out.values():
@@ -830,34 +1072,48 @@ def parse_monster_infobox(text):
     def nums(base):
         res = []
         for v in vals(base):
-            n = first_number(strip_markup(v))
+            n = first_number(one_line(v))
             if n is not None:
                 res.append(n)
         return res
 
-    ids = sorted({int(x) for v in vals("id") for x in re.findall(r"\d+", strip_markup(v))})
+    ids = sorted({int(x) for v in vals("id") for x in re.findall(r"\d+", one_line(v))})
     xp = nums("slayxp")
     cb = nums("combat")
     hp = nums("hitpoints")
     styles = []
     for v in vals("attack style"):
-        for part in re.split(r",|/| and ", strip_markup(v)):
+        for part in re.split(r",|/| and ", one_line(v)):
             t = part.strip().strip(".").lower()
             if t and t not in styles and t != "none":
                 styles.append(t)
     attrs = []
     for v in vals("attributes"):
-        for part in strip_markup(v).split(","):
+        for part in one_line(v).split(","):
             t = part.strip().lower()
             if t and t not in attrs and t != "none":
                 attrs.append(t)
-    poison = " ".join(strip_markup(v).lower() for v in vals("poisonous"))
-    maxhit = [strip_markup(v) for v in vals("max hit")]
-    weak = [strip_markup(v) for v in vals("elementalweaknesstype")]
+    poison = " ".join(one_line(v).lower() for v in vals("poisonous"))
+    maxhit = [one_line(v) for v in vals("max hit")]
+    weak = [one_line(v) for v in vals("elementalweaknesstype")]
+    # A page with versions numbers its fields (cat1, cat2): the Slayer categories of all versions together, and
+    # immune to a cannon only when every version is.
+    if "cat" in p:
+        category = one_line(p["cat"]) or None
+    else:
+        cats = []
+        for v in vals("cat"):
+            for part in one_line(v).split(","):
+                t = part.strip()
+                if t and t.lower() not in ("none", "no") and t not in cats:
+                    cats.append(t)
+        category = ", ".join(cats) or None
+    immune = [("yes" in one_line(v).lower()) for v in vals("immunecannon")]
+    gone = [bool(one_line(v)) for v in vals("removal")]
     rec = {
-        "name": strip_markup(p.get("name", "")),
+        "name": one_line(p.get("name", "")),
         "npcIds": ids,
-        "versions": [strip_markup(v) for v in vals("version")],
+        "versions": [one_line(v) for v in vals("version")],
         "slayerLevel": (nums("slaylvl") or [None])[0],
         "slayerXp": xp[0] if xp else None,
         "slayerXpMax": max(xp) if len(set(xp)) > 1 else None,
@@ -870,9 +1126,11 @@ def parse_monster_infobox(text):
         "attributes": attrs,
         "poisonous": ("yes" in poison or "poison" in poison) and "venom" not in poison,
         "venomous": "venom" in poison,
-        "category": strip_markup(p.get("cat", "")) or None,
-        "cannonImmune": "yes" in strip_markup(p.get("immunecannon", "")).lower(),
+        "category": category,
+        "cannonImmune": immune[0] if "immunecannon" in p else bool(immune) and all(immune),
         "elementalWeakness": (weak[0].lower() if weak and weak[0] else None),
+        # taken out of the game (a past League's monster): the page says when, for the whole page or for each version
+        "removed": bool(gone) and all(gone) and ("removal" in p or len(gone) >= len(vals("version"))),
     }
     return rec
 
@@ -918,6 +1176,32 @@ def load_json(path, default):
         return default
     with open(path) as f:
         return json.load(f)
+
+
+# Wiki markup that must never reach a string of the dataset: an HTML entity, a tag, link or template brackets,
+# quote marks for bold and italics, a pipe, a line break, a character the client's fonts cannot draw.
+# DatasetTest holds the built file to the same list.
+MARKUP_RE = re.compile(r"&#?[A-Za-z0-9]+;|</?[A-Za-z!][^<>]*>|\[\[|\]\]|\{\{|\}\}|''|\||[\x00-\x1f\x7f]|[\u2010-\u2013\u2018\u2019\u201c\u201d\u2212\ufffc]"
+                       r"|[\u00a0\u2002\u2003\u2007\u2009\u200a-\u200d\u202f\u2060\ufeff]|^\s|\s$|  |\(\s*\)")
+
+
+def markup_left(tasks):
+    """(where, text) for every string of the tasks that still holds wiki markup."""
+    out = []
+
+    def walk(node, where):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                walk(v, f"{where}.{k}")
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, where)
+        elif isinstance(node, str) and MARKUP_RE.search(node):
+            out.append((where, node))
+
+    for t in tasks:
+        walk(t, t["key"])
+    return out
 
 
 def load_core_names():
@@ -969,6 +1253,7 @@ def main():
         aliases_by_target.setdefault(to, set()).add(frm.split("/", 1)[1].strip())
 
     sources = []          # (title, revid)
+    unused = set()        # pages read but not used: nothing of theirs is in the dataset, so they are not attributed
     monster_cache = {}    # page title -> record
     tasks = []
     report = []
@@ -999,6 +1284,8 @@ def main():
         locations = parse_locations(text)
         key = slug(short)
         name = info.get("name") or short
+        # a further link in a Monster cell is a variant only when it leads to a monster
+        variants = [v for v in variants if not v.get("shared") or monster(v["page"])]
         if not variants:
             for cand in dict.fromkeys([name, short, singular(name), singular(short)]):
                 mtitle, mtext, mrev = parse_page(cand, args.refresh)
@@ -1075,7 +1362,7 @@ def main():
                 continue
             for loc in parse_locline_locations(mtext):
                 loc["name"] = re.sub(FAIRY_SUFFIX, "", loc["name"])
-                pinned.setdefault(loc["name"], loc)
+                pinned.setdefault((loc["name"], loc.pop("upstairs")), loc)
         def same_place(a, b):
             na, nb = norm(a), norm(b)
             if na == nb or (len(na) > 6 and (na in nb or nb in na)):
@@ -1084,20 +1371,38 @@ def main():
             return len(wa) >= 2 and len(wb) >= 2 and wa[:2] == wb[:2]
         filled = 0
         for loc in locations:
-            if loc.get("regions"):
-                continue
-            for pname, ploc in pinned.items():
-                if same_place(loc["name"], pname):
-                    for k in ("x", "y", "regions", "pins", "spawnCount", "plane", "mapId"):
-                        if ploc.get(k) not in (None, [], 0, "") and loc.get(k) in (None, [], 0, ""):
+            if loc.get("spawnCount") == 1:
+                # one pin in the table only marks the place; where the monster page of the very same place has the spawns, those are the pins
+                for ploc in pinned.values():
+                    if norm(loc["name"]) == norm(ploc["name"]) and ploc.get("spawnCount", 0) > 1:
+                        for k in ("x", "y", "regions", "pins", "spawnCount"):
                             loc[k] = ploc[k]
-                    if not loc.get("amount"):
-                        loc["amount"] = ploc.get("amount", "")
-                    filled += 1
-                    break
+                        filled += 1
+                        break
+            if loc.get("regions"):
+                if loc.get("plane") is None:
+                    # a table map without a plane shows the ground floor; the monster page of the very same place, in the same map square, may put the spawns upstairs
+                    for ploc in pinned.values():
+                        if norm(loc["name"]) == norm(ploc["name"]) and (ploc.get("plane") or 0) > 0 and set(ploc.get("regions") or []) & set(loc["regions"]):
+                            loc["plane"] = ploc["plane"]
+                            break
+                continue
+            ploc = next((p for p in pinned.values() if same_place(loc["name"], p["name"])), None)
+            exact = next((p for p in pinned.values() if norm(loc["name"]) == norm(p["name"])), None)
+            # the place of the very same name comes before a merely similar one ("Harmony Island ship" before "Harmony Island"),
+            # unless it is the smaller of the two and the table's own count is not its count
+            if exact is not None and exact is not ploc and (exact.get("spawnCount", 0) >= ploc.get("spawnCount", 0) or first_number(loc.get("amount")) == exact.get("spawnCount")):
+                ploc = exact
+            if ploc is not None:
+                for k in ("x", "y", "regions", "pins", "spawnCount", "plane", "mapId"):
+                    if ploc.get(k) not in (None, [], 0, "") and loc.get(k) in (None, [], 0, ""):
+                        loc[k] = ploc[k]
+                if not loc.get("amount"):
+                    loc["amount"] = ploc.get("amount", "")
+                filled += 1
         added = 0
-        for pname, ploc in pinned.items():
-            if not any(same_place(loc["name"], pname) for loc in locations):
+        for ploc in pinned.values():
+            if not any(same_place(loc["name"], ploc["name"]) for loc in locations):
                 locations.append(ploc)
                 added += 1
         rec["locations"] = locations
@@ -1137,9 +1442,13 @@ def main():
                     if x not in rec["coreTargetNames"]:
                         rec["coreTargetNames"].append(x)
             for lov in ov.get("locations", []):
+                hit = False
                 for loc in rec["locations"]:
                     if norm(loc["name"]) == norm(lov.get("name", "")):
                         loc.update({k: v for k, v in lov.items() if k != "name"})
+                        hit = True
+                if not hit:
+                    report.append(f"override for a location that is not there: {key}: {lov.get('name')}")
             for extra in ov.get("extraLocations", []):
                 rec["locations"].append(extra)
             rec["reviewed"] = bool(ov.get("reviewed", False))
@@ -1174,10 +1483,15 @@ def main():
         page_locs = parse_locline_locations(found["text"])
         for loc in page_locs:
             loc["name"] = re.sub(FAIRY_SUFFIX, "", loc["name"])
+            del loc["upstairs"]
         for lov in ov.get("locations", []):
+            hit = False
             for loc in page_locs:
                 if norm(loc["name"]) == norm(lov.get("name", "")):
                     loc.update({k: v for k, v in lov.items() if k != "name"})
+                    hit = True
+            if not hit:
+                report.append(f"override for a location that is not there: {key}: {lov.get('name')}")
         rec = {
             "key": key, "name": cname, "displayName": cname, "wikiPage": found["page"], "aliases": [],
             "slayerLevel": found.get("slayerLevel") or 1, "combatLevel": None, "otherRequirements": None, "taskId": None,
@@ -1188,7 +1502,7 @@ def main():
                 "hitpoints": found.get("hitpoints"), "hitpointsMax": found.get("hitpointsMax"), "maxHit": found.get("maxHit"),
                 "attackStyles": found.get("attackStyles", []), "attributes": found.get("attributes", []), "poisonous": found.get("poisonous", False),
                 "venomous": found.get("venomous", False), "cannonImmune": found.get("cannonImmune", False), "elementalWeakness": found.get("elementalWeakness"),
-                "category": found.get("category"), "superior": False, "locations": [l["name"] for l in page_locs], "notes": [],
+                "category": found.get("category"), "superior": False, "locations": list(dict.fromkeys(l["name"] for l in page_locs)), "notes": [],
                 "drops": parse_drops(found["text"])}],
             "superiors": list(ov.get("superiors", [])), "locations": page_locs + list(ov.get("extraLocations", [])),
             "requiredItems": ov.get("requiredItems", []), "finishingItem": ov.get("finishingItem"), "protection": ov.get("protection", []),
@@ -1200,6 +1514,83 @@ def main():
             rec["aliases"].append(a)
         tasks.append(rec)
         report.append(f"fallback record from monster page: {cname} <- {found['page']}")
+
+    # Monsters that count for a task but are not in its page's table (a quest boss, a monster added to the game
+    # after the table was written). The wiki's monster data names the task for every monster; whatever a task
+    # does not have yet is added by name, after its listed variants and marked "extra". A name that another
+    # task lists stays with that task alone, and a monster taken out of the game is left out.
+    categories = slayer_category_pages(args.refresh, report)
+    listed = {}
+    for t in tasks:
+        for m in t["monsters"]:
+            for n in (m["name"], m["label"]):
+                listed.setdefault(norm(n), t["key"])
+    claimed, extra_count = {}, 0
+    for t in tasks:
+        forms = set()
+        for n in [t["name"], t.get("displayName") or ""] + t["aliases"]:
+            forms |= plural_forms(norm(n))
+        pages = {}
+        for ckey, (_, cpages) in categories.items():
+            if ckey in claimed or not (plural_forms(ckey) & forms):
+                continue
+            claimed[ckey] = t["key"]
+            for page, names in cpages.items():
+                for n in names:
+                    if n not in pages.setdefault(page, []):
+                        pages[page].append(n)
+        have = {m["wikiPage"] for m in t["monsters"]}
+        seen = {norm(m["name"]) for m in t["monsters"]} | {norm(m["label"]) for m in t["monsters"]}
+        by_name = {}
+        for page in sorted(pages):
+            if page in have:
+                continue
+            for n in pages[page]:
+                if norm(n) not in seen:
+                    by_name.setdefault(norm(n), {})[page] = n
+        added, elsewhere, removed = [], [], []
+        for nkey in sorted(by_name):
+            if listed.get(nkey, t["key"]) != t["key"]:
+                elsewhere.append(f"{sorted(by_name[nkey].values())[0]} ({listed[nkey]})")
+                continue
+            # the page named like the monster first, then the others by title
+            for page in sorted(by_name[nkey], key=lambda p: (norm(p) != nkey, p)):
+                mname = by_name[nkey][page]
+                mon = monster(page)
+                if not mon:
+                    continue
+                if mon["page"] in have:
+                    break
+                if mon["removed"]:
+                    removed.append(mname)
+                    unused.add(mon["page"])
+                    continue
+                _, mtext, _ = parse_page(page, args.refresh)
+                places = [re.sub(FAIRY_SUFFIX, "", loc["name"]) for loc in parse_locline_locations(mtext or "")]
+                t["monsters"].append({
+                    "name": mname, "label": mname, "wikiPage": mon["page"], "npcIds": mon["npcIds"],
+                    "combat": mon.get("combat"), "combatMax": mon.get("combatMax"), "slayerXp": mon.get("slayerXp"), "slayerXpMax": mon.get("slayerXpMax"),
+                    "hitpoints": mon.get("hitpoints"), "hitpointsMax": mon.get("hitpointsMax"), "maxHit": mon.get("maxHit"),
+                    "attackStyles": mon.get("attackStyles", []), "attributes": mon.get("attributes", []), "poisonous": mon.get("poisonous", False),
+                    "venomous": mon.get("venomous", False), "cannonImmune": mon.get("cannonImmune", False), "elementalWeakness": mon.get("elementalWeakness"),
+                    "category": mon.get("category"), "superior": False, "locations": list(dict.fromkeys(places)), "notes": [],
+                    "drops": mon.get("drops", []), "extra": True,
+                })
+                have.add(mon["page"])
+                added.append(mname)
+                break
+        extra_count += len(added)
+        if added:
+            report.append(f"counts by Slayer category: {t['key']} <- {', '.join(added)}")
+        if elsewhere:
+            report.append(f"in the category but listed under another task: {t['key']}: {', '.join(elsewhere)}")
+        if removed:
+            report.append(f"in the category but taken out of the game: {t['key']}: {', '.join(sorted(set(removed)))}")
+    unclaimed = sorted(shown for ckey, (shown, _) in categories.items() if ckey not in claimed)
+    if categories:
+        report.append(f"Slayer categories: {len(categories)} on the wiki, {len(claimed)} matched to a task, {extra_count} monsters added from them")
+    if unclaimed:
+        report.append(f"Slayer categories without a task: {', '.join(unclaimed)}")
 
     # The wiki's table of superior slayer monsters names every superior against its normal
     # variant; records built from monster pages have no other way to learn theirs.
@@ -1220,7 +1611,7 @@ def main():
         normal_variants = set(superiors_by_base)
         added = 0
         for t in tasks:
-            names = {norm(t["name"]), norm(t.get("displayName", ""))} | {norm(m["name"]) for m in t["monsters"]} | {norm(a) for a in t["aliases"]}
+            names = {norm(t["name"]), norm(t.get("displayName", ""))} | {norm(m["name"]) for m in t["monsters"] if not m.get("extra")} | {norm(a) for a in t["aliases"]}
             for base, sups in superiors_by_base.items():
                 if base in names or singular(base) in names or any(n and (n == singular(base) or singular(n) == base) for n in names):
                     for sp in sups:
@@ -1231,7 +1622,7 @@ def main():
         dropped = 0
         for t in tasks:
             own = {norm(t["name"]), norm(t.get("displayName", "")), norm(singular(t["name"]))} | {norm(a) for a in t["aliases"]}
-            own |= {norm(m["name"]) for m in t["monsters"] if not m.get("superior")}
+            own |= {norm(m["name"]) for m in t["monsters"] if not m.get("superior") and not m.get("extra")}
             own |= normal_variants
             keep = [sp for sp in t["superiors"] if norm(sp) not in own]
             dropped += len(t["superiors"]) - len(keep)
@@ -1241,10 +1632,6 @@ def main():
                 m["superior"] = norm(m["name"]) in sups
         report.append(f"superiors from the wiki table: {added} added, {dropped} base names dropped")
 
-    # A wiki floor template that renders to nothing leaves "Name ()"; drop the empty brackets
-    for t in tasks:
-        for l in t["locations"]:
-            l["name"] = re.sub(r"\s*\(\s*\)\s*$", "", l["name"])
     tasks.sort(key=lambda t: t["name"].lower())
     # Notes that would amount to prayer guidance are dropped: third-party client rules forbid indicating which prayer to use.
     guidance = re.compile(r"protection prayer|prays? against|prayer blocks|what the player prays|pray(ing)? (melee|magic|ranged|missiles)", re.I)
@@ -1271,6 +1658,23 @@ def main():
         report.append(f"  no regions: {n}")
     if no_loc or no_regions:
         print(f"WARNING: {len(no_loc)} tasks have no locations and {len(no_regions)} have none with map regions; see tools/report.txt", file=sys.stderr)
+    # An override whose task is gone does nothing; say so, or it goes stale unseen.
+    task_keys = {t["key"] for t in tasks}
+    for okey, ov in overrides.items():
+        if not okey.startswith("_") and okey not in task_keys and not ov.get("skip"):
+            report.append(f"override for a task that is not there: {okey}")
+    # What the cleaning could not do is said here, so nothing is lost or leaked in silence.
+    report.append("")
+    for line in LEFT_OUT:
+        report.append(f"note left out, it holds a live price: {line}")
+    for tname, n in sorted(UNRENDERED.items()):
+        report.append(f"template not rendered, shown as nothing: {tname} ({n} uses)")
+    leaks = markup_left(tasks)
+    report.append(f"MARKUP CHECK: {len(leaks)} strings with wiki markup left in them")
+    for where, text in leaks:
+        report.append(f"  {where}: {text[:120]!r}")
+    if leaks:
+        print(f"WARNING: {len(leaks)} strings still hold wiki markup; see tools/report.txt", file=sys.stderr)
     out = {
         "schemaVersion": 1,
         "generated": today,
@@ -1284,11 +1688,11 @@ def main():
 
     uniq = {}
     for t, r in sources:
-        if t and t not in uniq:
+        if t and t not in uniq and t not in unused:
             uniq[t] = r
     with open(OUT_ATTR, "w") as f:
         f.write("# Data attribution\n\n")
-        f.write("The monster dataset in `src/main/resources/com/slayersuite/data/monsters.json` is built by `tools/build-dataset.py` from the following pages of the [Old School RuneScape Wiki](https://oldschool.runescape.wiki), retrieved on " + today + ".\n\n")
+        f.write("The monster dataset in `src/main/resources/com/slayersuite/data/monsters.json` is built by `tools/build-dataset.py` from the following pages of the [Old School RuneScape Wiki](https://oldschool.runescape.wiki), retrieved on " + today + ". Which monsters count for a task beyond those a task page lists is read from the Slayer category the same monster pages state, as the wiki collects it.\n\n")
         f.write("The wiki's text is available under the [Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported licence](https://creativecommons.org/licenses/by-nc-sa/3.0/). The dataset is a reformatted and condensed derivative of those pages and is distributed under the same licence. RuneScape and Old School RuneScape are trademarks of Jagex Ltd; the wiki is not affiliated with Jagex.\n\n")
         f.write("Hand-maintained corrections and additions live in `tools/overrides.json` and `src/main/resources/com/slayersuite/data/items.json`.\n\n")
         f.write("| Page | Revision |\n|---|---|\n")
