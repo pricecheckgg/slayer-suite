@@ -59,6 +59,7 @@ import net.runelite.api.ItemContainer;
 import net.runelite.api.events.StatChanged;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.NpcLootReceived;
 import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.game.ItemManager;
@@ -404,6 +405,8 @@ public class TaskHistory
 	private int lastSlayerXp = -1;
 	private final LoginWatch login = new LoginWatch();
 	private final SaveClock saveClock = new SaveClock(SAVE_EVERY_MS);
+	/** Every stored task of one profile, parsed once and kept until one of them is saved again. Never handed out. */
+	private final ProfileCache<List<TaskStats>> allCache = new ProfileCache<>();
 	private boolean dirty;
 
 	@Inject
@@ -461,6 +464,7 @@ public class TaskHistory
 		lastKillAt = 0;
 		lastKillCountedAt = 0;
 		dirty = false;
+		allCache.clear();
 		lastReport = "";
 		pointsSummary = null;
 		lastMasterId = -1;
@@ -537,6 +541,7 @@ public class TaskHistory
 		try
 		{
 			store.set(profile, PREFIX + stats.getKey(), gson.toJson(stats));
+			allCache.clear();
 			saveClock.saved(System.currentTimeMillis());
 			dirty = false;
 		}
@@ -546,7 +551,11 @@ public class TaskHistory
 		}
 	}
 
-	/** Every task with stored history for this profile. */
+	/**
+	 * Every task with stored history for this profile. The stored values are parsed once and kept until
+	 * one of them is saved again; the list and the stats handed out are copies, the caller's to change.
+	 * The side panel asks on the Swing thread every few seconds and the points summary on the client thread.
+	 */
 	public List<TaskStats> all()
 	{
 		List<TaskStats> out = new ArrayList<>();
@@ -555,6 +564,27 @@ public class TaskHistory
 		{
 			return out;
 		}
+		List<TaskStats> kept = allCache.get(profile);
+		if (kept == null)
+		{
+			int version = allCache.version();
+			kept = readAll(profile);
+			if (kept == null)
+			{
+				return out;
+			}
+			allCache.put(profile, kept, version);
+		}
+		for (TaskStats s : kept)
+		{
+			out.add(s.copy());
+		}
+		return out;
+	}
+
+	/** Reads and parses every stored task of a profile; null when its keys cannot be listed. */
+	private List<TaskStats> readAll(String profile)
+	{
 		List<String> keys;
 		try
 		{
@@ -562,12 +592,13 @@ public class TaskHistory
 		}
 		catch (RuntimeException e)
 		{
-			return out;
+			return null;
 		}
 		if (keys == null)
 		{
-			return out;
+			return null;
 		}
+		List<TaskStats> out = new ArrayList<>();
 		for (String k : keys)
 		{
 			int i = k.lastIndexOf(PREFIX);
@@ -2182,6 +2213,16 @@ public class TaskHistory
 	public void onRuneScapeProfileChanged(RuneScapeProfileChanged e)
 	{
 		forgetAccount();
+	}
+
+	/** A stored task changed by another hand than save(), a config sync or an import: the list is read again. */
+	@Subscribe
+	public void onConfigChanged(ConfigChanged e)
+	{
+		if (SlayerSuiteConfig.GROUP.equals(e.getGroup()) && e.getKey() != null && e.getKey().startsWith(PREFIX))
+		{
+			allCache.clear();
+		}
 	}
 
 	@Subscribe
