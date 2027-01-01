@@ -11,6 +11,7 @@ import com.slayersuite.data.TaskRecord;
 import com.slayersuite.guard.AttackGuard;
 import com.slayersuite.task.AssignmentStarted;
 import com.slayersuite.task.KillCounted;
+import com.slayersuite.task.LoginWatch;
 import com.slayersuite.task.PointsSpent;
 import com.slayersuite.task.TaskStored;
 import com.slayersuite.task.TaskChanged;
@@ -400,6 +401,7 @@ public class TaskHistory
 	private static final int LOG_CAP = 250;
 	private long lastKillAt;
 	private int lastSlayerXp = -1;
+	private final LoginWatch login = new LoginWatch();
 	private long lastSaveAt;
 	private boolean dirty;
 
@@ -428,6 +430,7 @@ public class TaskHistory
 		lastKillAt = 0;
 		lastSlayerXp = -1;
 		dirty = false;
+		login.reset();
 	}
 
 	// ---------------------------------------------------------------- persistence
@@ -2067,8 +2070,9 @@ public class TaskHistory
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged e)
 	{
-		if (e.getGameState() == GameState.LOGGED_IN)
+		if (login.arrived(e.getGameState()))
 		{
+			// a login or hop sends the xp again; a scene load does not, and the next drop must still count
 			lastSlayerXp = -1;
 		}
 		else if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING)

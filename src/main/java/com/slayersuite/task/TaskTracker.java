@@ -174,6 +174,8 @@ public class TaskTracker
 	private long lastPointsAwardedAt;
 	/** Our own completion detection, independent of the core plugin clearing the task. */
 	private int lastCount = -1;
+	private final LoginWatch login = new LoginWatch();
+	/** When the first game tick came after the last login, hop or reconnect; 0 until it has. */
 	private long loggedInAt;
 	private static final long SETTLE_MS = 5_000L;
 	private long pendingFinishAt;
@@ -286,6 +288,7 @@ public class TaskTracker
 		chatName = null;
 		fromChat = false;
 		nameTargets = Collections.emptyList();
+		login.reset();
 	}
 
 	public boolean hasTask()
@@ -296,6 +299,7 @@ public class TaskTracker
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged e)
 	{
+		boolean arrived = login.arrived(e.getGameState());
 		if (e.getGameState() == GameState.LOGIN_SCREEN || e.getGameState() == GameState.HOPPING)
 		{
 			superior = null;
@@ -310,9 +314,11 @@ public class TaskTracker
 			pendingFinishName = null;
 			lastCount = -1;
 		}
-		else if (e.getGameState() == GameState.LOGGED_IN)
+		else if (arrived)
 		{
-			loggedInAt = System.currentTimeMillis();
+			// the settle window runs from the first tick after a login or hop, so a slow first scene load
+			// does not use it up; a scene load later on leaves it alone
+			loggedInAt = 0;
 		}
 	}
 
@@ -325,6 +331,10 @@ public class TaskTracker
 	@Subscribe
 	public void onGameTick(GameTick tick)
 	{
+		if (loggedInAt == 0)
+		{
+			loggedInAt = System.currentTimeMillis();
+		}
 		if (superiorTestUntil > 0 && (superior == null || System.currentTimeMillis() > superiorTestUntil || superiorEngaged && System.currentTimeMillis() > superiorTestUntil - 15_000L))
 		{
 			String name = superiorName;

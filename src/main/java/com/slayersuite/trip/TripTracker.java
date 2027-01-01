@@ -7,6 +7,7 @@ import java.util.List;
 import com.slayersuite.history.TaskStats;
 import com.slayersuite.readiness.ReadinessChecker;
 import com.slayersuite.task.KillCounted;
+import com.slayersuite.task.LoginWatch;
 import com.slayersuite.task.TaskChanged;
 import com.slayersuite.task.TaskTracker;
 import java.util.HashMap;
@@ -383,8 +384,9 @@ public class TripTracker
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged e)
 	{
-		if (e.getGameState() != GameState.LOGGED_IN)
+		if (LoginWatch.away(e.getGameState()))
 		{
+			// out of the game; a scene load is not, and what was eaten or prayed across it still counts
 			prevPrayer = -1;
 			foodCount = doseCount = -1;
 		}
