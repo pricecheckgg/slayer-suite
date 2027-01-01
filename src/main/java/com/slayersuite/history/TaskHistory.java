@@ -378,6 +378,11 @@ public class TaskHistory
 	private long assignmentIdleMs;
 	@Getter
 	private long assignmentAwayMs;
+	/**
+	 * The assignment was finished, skipped or blocked. Its totals stay in memory for the completion card,
+	 * but they are no longer saved, and the saved copy goes: the next assignment of this task starts from zero.
+	 */
+	private boolean assignmentOver;
 	private static final long IDLE_GAP_MS = 20_000L;
 	/** Drops from task monsters that have landed in the inventory this assignment: item id -> {quantity, value}. */
 	private final Map<Integer, long[]> assignmentItems = new LinkedHashMap<>();
@@ -451,6 +456,7 @@ public class TaskHistory
 		advice = null;
 		sessionKills = sessionActiveMs = sessionXp = sessionGp = 0;
 		assignmentKills = assignmentXp = assignmentGp = assignmentMs = assignmentIdleMs = assignmentAwayMs = 0;
+		assignmentOver = false;
 		clearLoot();
 		dropLedger();
 		levels.clear();
@@ -663,7 +669,7 @@ public class TaskHistory
 	private static final String ASSIGNS_KEY = "assignments";
 	private static final int ASSIGNS_KEPT = 3;
 
-	private static class Assignment
+	static class Assignment
 	{
 		String key;
 		long kills;
@@ -677,6 +683,33 @@ public class TaskHistory
 		/** The same for drops left behind. */
 		List<long[]> missed;
 		long savedAt;
+	}
+
+	/**
+	 * The saved assignments once this one is saved, or dropped because it is over: newest first, at most
+	 * keep. The others are there for tasks in storage and are left as they are.
+	 */
+	static List<Assignment> savedAfter(java.util.Collection<Assignment> saved, Assignment a, boolean over, int keep)
+	{
+		Map<String, Assignment> byKey = new LinkedHashMap<>();
+		for (Assignment s : saved)
+		{
+			if (s != null && s.key != null)
+			{
+				byKey.put(s.key, s);
+			}
+		}
+		if (over)
+		{
+			byKey.remove(a.key);
+		}
+		else
+		{
+			byKey.put(a.key, a);
+		}
+		List<Assignment> list = new ArrayList<>(byKey.values());
+		list.sort((x, y) -> Long.compare(y.savedAt, x.savedAt));
+		return list.size() > keep ? new ArrayList<>(list.subList(0, keep)) : list;
 	}
 
 	private Map<String, Assignment> loadAssignments(String profile)
@@ -1415,7 +1448,10 @@ public class TaskHistory
 		saveLedger();
 	}
 
-	/** Stores the assignment's totals beside the task's stats: under the profile those were read for. */
+	/**
+	 * Stores the assignment's totals beside the task's stats: under the profile those were read for.
+	 * An assignment that is over is taken out of what is stored instead.
+	 */
 	private void writeAssignment()
 	{
 		TaskStats c = current;
@@ -1448,14 +1484,7 @@ public class TaskHistory
 		a.savedAt = System.currentTimeMillis();
 		try
 		{
-			Map<String, Assignment> all = loadAssignments(profile);
-			all.put(a.key, a);
-			List<Assignment> list = new ArrayList<>(all.values());
-			list.sort((x, y) -> Long.compare(y.savedAt, x.savedAt));
-			if (list.size() > ASSIGNS_KEPT)
-			{
-				list = new ArrayList<>(list.subList(0, ASSIGNS_KEPT));
-			}
+			List<Assignment> list = savedAfter(loadAssignments(profile).values(), a, assignmentOver, ASSIGNS_KEPT);
 			store.set(profile, ASSIGNS_KEY, gson.toJson(list.toArray(new Assignment[0])));
 		}
 		catch (RuntimeException ignored)
@@ -1468,6 +1497,7 @@ public class TaskHistory
 	private void restoreAssignment(String profile, String key)
 	{
 		assignmentKills = assignmentXp = assignmentGp = assignmentMs = assignmentIdleMs = assignmentAwayMs = 0;
+		assignmentOver = false;
 		clearLoot();
 		try
 		{
@@ -1518,6 +1548,7 @@ public class TaskHistory
 	public void onAssignmentStarted(AssignmentStarted e)
 	{
 		assignmentKills = assignmentXp = assignmentGp = assignmentMs = assignmentIdleMs = assignmentAwayMs = 0;
+		assignmentOver = false;
 		clearLoot();
 		if (current != null)
 		{
@@ -1659,6 +1690,9 @@ public class TaskHistory
 				r.append(". ").append(diag);
 			}
 			lastReport = r.toString();
+			// the totals stay in memory for the card; the saved copy goes now and is not written again
+			assignmentOver = true;
+			writeAssignment();
 		}
 	}
 
@@ -1705,6 +1739,8 @@ public class TaskHistory
 			}
 			current.setPointsSpent(current.getPointsSpent() + e.getAmount());
 			dirty = true;
+			// paid away: the task change that follows takes its saved totals out
+			assignmentOver = true;
 		}
 		if (config.historyChat() && client.getGameState() == GameState.LOGGED_IN)
 		{
@@ -1729,6 +1765,11 @@ public class TaskHistory
 		if (current == null)
 		{
 			return;
+		}
+		if (e.getRemaining() > 0)
+		{
+			// a kill with more to go: the assignment runs on, whatever said it was over
+			assignmentOver = false;
 		}
 		long now = System.currentTimeMillis();
 		if (lastKillAt > 0 && now - lastKillAt < BREAK_GAP_MS)

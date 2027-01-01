@@ -81,6 +81,8 @@ public class TaskTracker
 	/** The task as the game's own tables name it; null when none or unavailable. */
 	@Getter
 	private GameTaskTable.GameTask gameTask;
+	/** The tables are read on the next tick whatever its turn: the task was just finished. */
+	private boolean rereadTask;
 	@Getter
 	private boolean fromGame;
 
@@ -276,6 +278,37 @@ public class TaskTracker
 		}
 	}
 
+	/**
+	 * The assignment is over, finished or paid away. Its size is kept only while it runs, for a login
+	 * mid-task; left behind, the next assignment of this task would take it for its own and start part-done.
+	 */
+	private void forgetInitial(String name)
+	{
+		if (name == null || configManager.getRSProfileKey() == null)
+		{
+			return;
+		}
+		try
+		{
+			configManager.unsetRSProfileConfiguration(SlayerSuiteConfig.GROUP, "initial." + com.slayersuite.data.ItemNames.key(name));
+		}
+		catch (RuntimeException ignored)
+		{
+			// config unavailable
+		}
+	}
+
+	/**
+	 * Whether a task the game's tables name for the first time is a new assignment. Straight after another
+	 * task it is. After no task it is new when no size is saved for it: the size of a running assignment is
+	 * saved and goes when it ends, so a saved size means a login mid-task. A saved size smaller than what is
+	 * left to kill was left by an earlier assignment, since a count never goes up.
+	 */
+	static boolean newAssignment(boolean replacesTask, int savedSize, int remaining)
+	{
+		return replacesTask || savedSize <= 0 || remaining > savedSize;
+	}
+
 	/** The plugin starts or stops: nothing is carried over. */
 	public void reset()
 	{
@@ -291,6 +324,7 @@ public class TaskTracker
 	private void forgetAccount()
 	{
 		gameTask = null;
+		rereadTask = false;
 		fromGame = false;
 		fromChat = false;
 		chatName = null;
@@ -464,14 +498,17 @@ public class TaskTracker
 		String loc = slayerService.getTaskLocation();
 
 		// 1. The game's own tables: exact name, count and area, every master, no gem check.
-		if (regionCheckTick % 2 == 0 || gameTask == null)
+		if (regionCheckTick % 2 == 0 || gameTask == null || rereadTask)
 		{
+			rereadTask = false;
 			gameTask = table.currentTask();
 			if (regionCheckTick % 20 == 0 || cachedRollChance < 0)
 			{
 				refreshRollChance();
 			}
 		}
+		// the size saved for the task before this tick saves one itself: none means a new assignment (below)
+		int savedBefore = 0;
 		if (gameTask != null)
 		{
 			fromGame = true;
@@ -482,6 +519,7 @@ public class TaskTracker
 				loc = gameTask.getArea();
 			}
 			int saved = savedInitial(name);
+			savedBefore = saved;
 			ini = Math.max(rem, Math.max(saved, chatName != null && sameTask(chatName, name) ? chatInitial : 0));
 			if (ini > saved)
 			{
@@ -595,30 +633,14 @@ public class TaskTracker
 			taskName = name;
 			taskLocation = loc;
 			record = name == null ? null : dataset.find(name);
-			if (name != null && fromGame)
+			boolean started = name != null && fromGame && newAssignment(old != null, savedBefore, rem);
+			if (started)
 			{
-				int seen = savedInitial(name);
-				if (old != null)
-				{
-					// a fresh assignment straight after another: its size is the count we see now
-					saveInitial(name, rem);
-					ini = rem;
-					eventBus.post(new AssignmentStarted(name, rem));
-				}
-				else
-				{
-					// first sight this session (login mid-task): keep the largest size we know
-					ini = Math.max(seen, rem);
-					if (seen == 0)
-					{
-						eventBus.post(new AssignmentStarted(name, rem));
-					}
-					if (ini > seen)
-					{
-						saveInitial(name, ini);
-					}
-				}
+				// a new assignment: its size is the count we see now, whatever the chat line or an earlier one left
+				saveInitial(name, rem);
+				ini = rem;
 			}
+			// otherwise first sight this session (login mid-task): ini holds the largest size we know
 			killTimes.clear();
 			killsThisSession = 0;
 			taskSeenAt = System.currentTimeMillis();
@@ -642,6 +664,10 @@ public class TaskTracker
 				}
 				eventBus.post(new PointsSpent(kind, lastDrop, kind == PointsSpent.Kind.OTHER ? null : old, slayerPoints));
 				pendingSpend = 0;
+				if (kind != PointsSpent.Kind.OTHER)
+				{
+					forgetInitial(old);
+				}
 			}
 			else if (old != null && name == null && !finishedNow && remaining > 0 && storageUnlocked && prevStreak >= 0 && taskStreak == prevStreak)
 			{
@@ -664,6 +690,11 @@ public class TaskTracker
 			remaining = rem;
 			initial = ini;
 			eventBus.post(new TaskChanged(old, name));
+			if (started)
+			{
+				// after TaskChanged: the history has the new task by now, and the start is counted for it
+				eventBus.post(new AssignmentStarted(name, rem));
+			}
 			if (name != null && record == null)
 			{
 				log.debug("Slayer Suite: no dataset record for task '{}'", name);
@@ -1068,7 +1099,10 @@ public class TaskTracker
 		int awarded = finishedAt - lastPointsAwardedAt < 15_000L ? lastPointsAwarded
 			: (pointsAtTaskStart >= 0 && slayerPoints > pointsAtTaskStart ? slayerPoints - pointsAtTaskStart : 0);
 		log.info("Slayer Suite: task finished {} (+{} points, streak {})", name, awarded, taskStreak);
+		forgetInitial(name);
 		eventBus.post(new TaskFinished(name, awarded, taskStreak));
+		// a count cached from before the last kill must not save the size back on the next tick
+		rereadTask = true;
 	}
 
 	@Subscribe
