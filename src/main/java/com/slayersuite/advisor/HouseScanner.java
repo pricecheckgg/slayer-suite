@@ -26,9 +26,12 @@ import net.runelite.client.events.RuneScapeProfileChanged;
 
 /**
  * Remembers what teleport furniture your house has. The client only shows the
- * house while you stand in it, so every visit updates a list saved on the
+ * house while you stand in it, so every visit replaces a list saved on the
  * RuneScape profile: portals, portal nexus, jewellery box tier, mounted glory,
  * talisman, pendant and cape, fairy ring, spirit tree, spellbook altars.
+ * Only a player-owned house is looked at, never another instance. The client
+ * cannot tell whose house it is, so a visit to someone else's house makes the
+ * list theirs until you next stand in your own.
  */
 @Slf4j
 @Singleton
@@ -44,6 +47,14 @@ public class HouseScanner
 		"amulet of glory", "xeric's talisman", "digsite pendant", "mythical cape",
 		"occult altar", "altar of the occult", "ancient altar", "lunar altar", "dark altar",
 		"obelisk", "pool of restoration", "pool of revitalisation", "pool of rejuvenation", "fancy pool of rejuvenation", "ornate pool of rejuvenation"));
+
+	/**
+	 * The map squares a player-owned house is built from. The client's own Discord plugin tells a house by this list.
+	 * The game has moved these squares before; the list has to move with them.
+	 */
+	private static final int[] HOUSE_REGIONS = {7534, 7535, 7790, 7791, 8046, 8047, 8302, 8303};
+	/** Ticks a house gets to show its furniture before a visit that showed none empties the list. */
+	private static final int SETTLE_TICKS = 2;
 
 	public static class House
 	{
@@ -65,6 +76,15 @@ public class HouseScanner
 	private boolean loaded;
 	private boolean dirty;
 	private int tick;
+	/** The teleport furniture seen since the last loading screen, in whatever instance that was. */
+	private final Set<String> seen = new TreeSet<>();
+	private boolean seenNexus;
+	/** True when something was seen that the list has not taken in yet. */
+	private boolean seenNew;
+	/** True when the loaded area was watched from its loading screen on, so what was seen is all it has. */
+	private boolean seenWhole;
+	/** Ticks spent in a house since its loading screen. */
+	private int houseTicks;
 
 	@Inject
 	public HouseScanner(Client client, ConfigManager configManager, Gson gson)
@@ -78,6 +98,17 @@ public class HouseScanner
 	{
 		loaded = false;
 		dirty = false;
+		forgetSeen();
+	}
+
+	/** Nothing is known of the loaded area: what it holds was not watched from the start. */
+	private void forgetSeen()
+	{
+		seen.clear();
+		seenNexus = false;
+		seenNew = false;
+		seenWhole = false;
+		houseTicks = 0;
 	}
 
 	// ---------------------------------------------------------------- persistence
@@ -232,6 +263,12 @@ public class HouseScanner
 		{
 			load();
 		}
+		else if (e.getGameState() == GameState.LOADING)
+		{
+			// another area: every object in it is announced after this, so what is seen from here on is all of it
+			forgetSeen();
+			seenWhole = true;
+		}
 	}
 
 	@Subscribe
@@ -273,22 +310,84 @@ public class HouseScanner
 		boolean portal = name.endsWith(" portal") && !name.equals("exit portal");
 		if (portal || FACILITIES.contains(name))
 		{
+			// only noted here: whether this instance is a house is asked on the tick, once the area stands
 			if (name.equals("portal nexus"))
 			{
-				if (!house.nexus)
+				if (!seenNexus)
 				{
-					house.nexus = true;
-					dirty = true;
-					summary = describe(house);
+					seenNexus = true;
+					seenNew = true;
 				}
 			}
-			else if (house.facilities.add(name))
+			else if (seen.add(name))
 			{
-				dirty = true;
-				summary = describe(house);
+				seenNew = true;
 				log.debug("house: found {}", name);
 			}
 		}
+	}
+
+	/** True in a player-owned house, yours or another player's. Client thread. */
+	private boolean inHouse()
+	{
+		WorldView wv = client.getTopLevelWorldView();
+		return wv != null && wv.isInstance() && houseAmong(wv.getMapRegions());
+	}
+
+	/** Whether one of an instance's map squares is one a house is built from. */
+	static boolean houseAmong(int[] regions)
+	{
+		if (regions == null)
+		{
+			return false;
+		}
+		for (int region : regions)
+		{
+			for (int house : HOUSE_REGIONS)
+			{
+				if (region == house)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * The furniture after a stay: what the stay showed when the house was watched from its loading screen, so a
+	 * portal that is gone leaves the list; otherwise what was known with what the stay added.
+	 */
+	static Set<String> afterStay(Set<String> known, Set<String> seen, boolean whole)
+	{
+		Set<String> out = new TreeSet<>();
+		if (!whole && known != null)
+		{
+			out.addAll(known);
+		}
+		out.addAll(seen);
+		return out;
+	}
+
+	/** Makes what this stay has shown the house. Client thread. */
+	private void takeIn()
+	{
+		Set<String> facilities = afterStay(house.facilities, seen, seenWhole);
+		boolean nexus = seenWhole ? seenNexus : house.nexus || seenNexus;
+		if (scanned() && nexus == house.nexus && facilities.equals(house.facilities))
+		{
+			return;
+		}
+		// a new set each time, never an add to the one in use: another thread may be reading that one
+		house.facilities = facilities;
+		house.nexus = nexus;
+		if (!nexus)
+		{
+			house.nexusXeric = false;
+			house.nexusDigsite = false;
+		}
+		dirty = true;
+		summary = describe(house);
 	}
 
 	@Subscribe
@@ -298,10 +397,19 @@ public class HouseScanner
 		{
 			return;
 		}
-		if (house.nexus)
+		if (inHouse())
 		{
-			WorldView wv = client.getTopLevelWorldView();
-			if (wv != null && wv.isInstance())
+			if (seenWhole && houseTicks <= SETTLE_TICKS)
+			{
+				houseTicks++;
+			}
+			// what was seen, as soon as it is seen; and a house that has shown nothing by now has nothing
+			if (seenNew || (seenWhole && houseTicks == SETTLE_TICKS))
+			{
+				takeIn();
+				seenNew = false;
+			}
+			if (house.nexus)
 			{
 				boolean xeric = client.getVarbitValue(VarbitID.POH_NEXUS_XERIC) == 1;
 				boolean digsite = client.getVarbitValue(VarbitID.POH_NEXUS_DIGSITE) == 1;
@@ -313,6 +421,11 @@ public class HouseScanner
 					summary = describe(house);
 				}
 			}
+		}
+		else if (seenNew)
+		{
+			// an instance that is no house: what stands in it is not house furniture
+			forgetSeen();
 		}
 		if (dirty && ++tick % 10 == 0)
 		{
