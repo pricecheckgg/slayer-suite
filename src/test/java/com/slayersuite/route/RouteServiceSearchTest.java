@@ -142,7 +142,7 @@ public class RouteServiceSearchTest
 	private void assertSameAsASearchOfItsOwn(WorldPoint from, WorldPoint to, Planner.Plan published)
 	{
 		int goal = Router.walkableNear(service.map(), Packed.of(to));
-		Planner.Plan own = Planner.plan(service.map(), service.table(), usable(), Packed.of(from), goal, Collections.emptyList(), false, SearchBudget.cap(Runtime.getRuntime().maxMemory()), 60_000_000_000L, 100);
+		Planner.Plan own = Planner.plan(service.map(), service.table(), usable(), Packed.of(from), goal, Collections.emptyList(), false, RouteService.MAX_EXPANSIONS, 60_000_000_000L, 100);
 		assertTrue(own.reached());
 		assertEquals(own.ticks, published.ticks);
 		assertEquals(ReferenceSearch.Found.of(own.route), ReferenceSearch.Found.of(published.route));

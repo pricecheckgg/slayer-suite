@@ -41,15 +41,21 @@ import net.runelite.client.eventbus.Subscribe;
  * runs out of memory gets smaller searches instead of the same failure every second.
  *
  * Searches write into buffers that belong to the search thread and are used again from one search
- * to the next; see SearchThread and SearchBuffers. Before each search SearchBudget sizes it to the
- * heap that is free, so a client short of memory gets a smaller search or none, not a failure.
+ * to the next; see SearchThread and SearchBuffers.
  */
 @Slf4j
 @Singleton
 public class RouteService
 {
-	/** Tiles a search may look at: fewer on a small heap. */
-	private static final int MAX_EXPANSIONS = SearchBudget.cap(Runtime.getRuntime().maxMemory());
+	/**
+	 * Tiles a search may look at. Chosen from a survey: from 16 banks to each of the 663 Slayer
+	 * locations with no teleports owned, for an account that meets every requirement and for one
+	 * that meets none, 7,818 plans found a way, and the longest walk among them looked at
+	 * 1,417,068 tiles. This limit keeps every one but the two longest, both to the Lithkren
+	 * Vault; 1,000,000 would lose 64, to 13 locations. The most any of those plans held was
+	 * 17.8 bytes a tile, so a search this size holds about 23 MB.
+	 */
+	static final int MAX_EXPANSIONS = 1_300_000;
 	private static final long SEARCH_BUDGET_NANOS = 4_000_000_000L;
 	/**
 	 * The search thread ends after this long without a search, and the buffers it owns go with it.
@@ -110,7 +116,6 @@ public class RouteService
 	private boolean guiding;
 	private volatile long lowMemoryUntilMs;
 	private volatile boolean memoryWarned;
-	private volatile boolean headroomWarned;
 	private long estimateSignature;
 	private volatile long estimateAtMs;
 	private volatile Map<String, Integer> estimateResult;
@@ -463,16 +468,9 @@ public class RouteService
 				}
 				try
 				{
-					int budget = fit(wanted, buffers);
-					if (budget == 0)
-					{
-						out.put(t.key, -1);
-						cut = true;
-						continue;
-					}
 					int goal = Router.walkableNear(m, t.tile);
 					// a plan is many searches: the deadline holds for all of them together
-					Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, t.landings, Router.keepOut(avoid, start, goal), budget, ESTIMATE_BUDGET_NANOS, 0, buffers, deadline);
+					Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, t.landings, Router.keepOut(avoid, start, goal), wanted, ESTIMATE_BUDGET_NANOS, 0, buffers, deadline);
 					if (System.nanoTime() >= deadline)
 					{
 						// cut short: what it has may not be its best way, so the spot counts as not costed
@@ -539,29 +537,6 @@ public class RouteService
 	private int expansions(int wanted)
 	{
 		return System.currentTimeMillis() < lowMemoryUntilMs ? Math.min(wanted, LOW_MEMORY_EXPANSIONS) : wanted;
-	}
-
-	/**
-	 * Tiles the search about to start may look at with the heap as it is: the number wanted when
-	 * there is room, fewer when the heap is nearly full, 0 when the search should not run at all.
-	 * Search thread, just before the search.
-	 */
-	private int fit(int wanted, SearchBuffers buffers)
-	{
-		Runtime rt = Runtime.getRuntime();
-		long headroom = SearchBudget.headroom(rt.maxMemory(), rt.totalMemory(), rt.freeMemory());
-		int fit = SearchBudget.fit(wanted, headroom, buffers.heldBytes());
-		if (fit == 0)
-		{
-			// nothing will search with them for now, and the client needs the room more
-			buffers.release();
-		}
-		if (fit < wanted && !headroomWarned)
-		{
-			headroomWarned = true;
-			log.warn("Slayer Suite: the client has {} MB of memory free, so routes are searched over a smaller area, or not at all, until there is more", headroom >> 20);
-		}
-		return fit;
 	}
 
 	/** A search died for lack of heap: search a smaller area for a while, and rest altogether if even that fails. */
@@ -898,13 +873,7 @@ public class RouteService
 			SearchBuffers buffers = SearchThread.buffers();
 			try
 			{
-				int budget = fit(wanted, buffers);
-				if (budget == 0)
-				{
-					// no room for a search: the plan stays as it is, and the policy asks again in its own time
-					return;
-				}
-				Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, l, keepOut, budget, SEARCH_BUDGET_NANOS, walkUpTo, buffers);
+				Planner.Plan made = Planner.plan(m, tt, allowed, start, goal, l, keepOut, wanted, SEARCH_BUDGET_NANOS, walkUpTo, buffers);
 				if (Thread.currentThread().isInterrupted())
 				{
 					// cancelled part way: what it has is cut short, and says nothing about whether there is a way
